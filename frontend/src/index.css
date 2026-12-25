@@ -1,0 +1,619 @@
+@import "tailwindcss";
+@import "@xyflow/react/dist/style.css";
+
+@theme {
+  /* Crimson-Void Atmospheric Surface Ramp */
+  --color-canvas: #090508;
+  --color-shell: #11070c;
+  --color-panel: #13080e;
+  --color-deck: #1a0b13;
+  --color-deck-hi: #24101a;
+  --color-card: #190b12;
+  --color-well: #0d060a;
+  --color-oled: #090407;
+  --color-elevated: #27121c;
+
+  /* Coral-Crimson Structural Hairlines & Cyan Highlights */
+  --color-border-subtle: rgba(255, 77, 84, 0.18);
+  --color-border-default: rgba(255, 77, 84, 0.34);
+  --color-border-strong: rgba(94, 246, 255, 0.62);
+
+  /* Signal & Semantic Telemetry Palette */
+  --color-cp-red: #ff4d54;
+  --color-cp-red-dim: #c8333b;
+  --color-cp-red-deep: #4e151d;
+  --color-cp-cyan: #5ef6ff;
+  --color-cp-cyan-dim: #2bc8d6;
+  --color-cyber-yellow: #fcee0a;
+  --color-cyber-yellow-dim: #d4c700;
+  --color-cyber-cyan: #5ef6ff;
+  --color-cyber-cyan-dim: #2bc8d6;
+  --color-accent: #5ef6ff;
+  --color-accent-bright: #9efaff;
+  --color-cyan-glow: #5ef6ff;
+  --color-emerald-glow: #34d399;
+  --color-fuchsia-glow: #e879f9;
+  --color-amber-glow: #fbbf24;
+  --color-rose-glow: #ff3b5c;
+
+  /* Bundled Condensed Display (Rajdhani), UI & Tabular Mono */
+  --font-display: "Rajdhani", "Segoe UI", system-ui, sans-serif;
+  --font-sans: "Inter Variable", "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "Cascadia Code", "Fira Code", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    overflow: hidden;
+    background-color: var(--color-canvas);
+    color: #eef4f8;
+    font-family: var(--font-sans);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    text-rendering: optimizeLegibility;
+    color-scheme: dark;
+  }
+}
+
+/* Deep Crimson-Void Atmospheric Canvas (low-glare for 2K sessions) */
+.ms-studio-bg {
+  background-color: #080407;
+  background-image:
+    radial-gradient(ellipse 68% 58% at 14% 0%, rgba(162, 22, 42, 0.24), transparent 64%),
+    radial-gradient(ellipse 52% 48% at 88% 12%, rgba(92, 16, 36, 0.16), transparent 62%),
+    radial-gradient(ellipse 60% 42% at 50% 100%, rgba(42, 12, 28, 0.18), transparent 65%),
+    repeating-linear-gradient(
+      0deg,
+      rgba(255, 77, 84, 0.015) 0px,
+      rgba(255, 77, 84, 0.015) 1px,
+      transparent 1px,
+      transparent 4px
+    );
+}
+
+/* 45-degree Chamfered Tactical Geometry (clip-path) */
+.ms-chamfer-sm {
+  clip-path: polygon(
+    0 0,
+    calc(100% - 6px) 0,
+    100% 6px,
+    100% 100%,
+    6px 100%,
+    0 calc(100% - 6px)
+  );
+}
+
+.ms-chamfer-md {
+  clip-path: polygon(
+    0 0,
+    calc(100% - 10px) 0,
+    100% 10px,
+    100% 100%,
+    10px 100%,
+    0 calc(100% - 10px)
+  );
+}
+
+.ms-chamfer-lg {
+  clip-path: polygon(
+    0 0,
+    calc(100% - 14px) 0,
+    100% 14px,
+    100% 100%,
+    14px 100%,
+    0 calc(100% - 14px)
+  );
+}
+
+/* Bottom-Right Chamfer (Action button / Toggle / Value Box) */
+.ms-chamfer-br {
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% calc(100% - 9px),
+    calc(100% - 9px) 100%,
+    0 100%
+  );
+}
+
+.ms-chamfer-br-sm {
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% calc(100% - 6px),
+    calc(100% - 6px) 100%,
+    0 100%
+  );
+}
+
+.ms-chamfer-tl-br {
+  clip-path: polygon(
+    8px 0,
+    100% 0,
+    100% calc(100% - 8px),
+    calc(100% - 8px) 100%,
+    0 100%,
+    0 8px
+  );
+}
+
+/* Subtle Coral-Red & Cyan HUD Corner Brackets */
+.ms-hud-brackets {
+  background-image:
+    linear-gradient(to right, rgba(94, 246, 255, 0.65) 11px, transparent 11px),
+    linear-gradient(to bottom, rgba(94, 246, 255, 0.65) 11px, transparent 11px),
+    linear-gradient(to left, rgba(255, 77, 84, 0.72) 11px, transparent 11px),
+    linear-gradient(to top, rgba(255, 77, 84, 0.72) 11px, transparent 11px);
+  background-position:
+    top left,
+    top left,
+    bottom right,
+    bottom right;
+  background-repeat: no-repeat;
+  background-size: 13px 1px, 1px 13px, 13px 1px, 1px 13px;
+}
+
+.ms-hud-brackets-yellow {
+  background-image:
+    linear-gradient(to right, rgba(252, 238, 10, 0.8) 11px, transparent 11px),
+    linear-gradient(to bottom, rgba(252, 238, 10, 0.8) 11px, transparent 11px),
+    linear-gradient(to left, rgba(252, 238, 10, 0.8) 11px, transparent 11px),
+    linear-gradient(to top, rgba(252, 238, 10, 0.8) 11px, transparent 11px);
+  background-position:
+    top left,
+    top left,
+    bottom right,
+    bottom right;
+  background-repeat: no-repeat;
+  background-size: 13px 1px, 1px 13px, 13px 1px, 1px 13px;
+}
+
+/* Horizontal Cyan Section Divider */
+.ms-cp-divider {
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    rgba(94, 246, 255, 0.85) 0%,
+    rgba(94, 246, 255, 0.42) 62%,
+    rgba(255, 77, 84, 0.28) 100%
+  );
+}
+
+/* Left-to-Right Horizontal Cyan Hover Beam */
+.ms-cp-hover-beam {
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.ms-cp-hover-beam:hover {
+  background: linear-gradient(
+    90deg,
+    rgba(94, 246, 255, 0.22) 0%,
+    rgba(94, 246, 255, 0.08) 46%,
+    transparent 92%
+  );
+}
+
+/* Keyboard Shortcut Keycap Frame */
+.ms-cp-keycap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.2rem;
+  height: 1.2rem;
+  padding: 0 0.28rem;
+  border: 1px solid rgba(255, 108, 114, 0.55);
+  border-radius: 2px;
+  background: rgba(14, 6, 10, 0.88);
+  font-family: var(--font-mono);
+  font-size: 0.625rem;
+  font-weight: 700;
+  line-height: 1;
+  color: #ffd0d2;
+  letter-spacing: 0.02em;
+}
+
+/* Crimson-Void Translucent Deck Module */
+.ms-card,
+.ms-deck {
+  background: linear-gradient(180deg, rgba(28, 12, 20, 0.9) 0%, rgba(15, 7, 12, 0.95) 100%);
+  border: 1px solid rgba(255, 77, 84, 0.28);
+  border-radius: 1px;
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% calc(100% - 10px),
+    calc(100% - 10px) 100%,
+    0 100%
+  );
+  box-shadow:
+    0 1px 0 0 rgba(94, 246, 255, 0.12) inset,
+    0 -1px 0 0 rgba(0, 0, 0, 0.6) inset,
+    0 14px 32px -18px rgba(0, 0, 0, 0.95);
+}
+
+/* Unclipped sharp crimson-void container for DAG nodes and dropdown hosts */
+.ms-panel-sharp {
+  background: linear-gradient(180deg, rgba(28, 12, 20, 0.94) 0%, rgba(15, 7, 12, 0.97) 100%);
+  border: 1px solid rgba(255, 77, 84, 0.34);
+  border-radius: 1px;
+  box-shadow:
+    0 1px 0 0 rgba(94, 246, 255, 0.12) inset,
+    0 -1px 0 0 rgba(0, 0, 0, 0.6) inset,
+    0 12px 28px -16px rgba(0, 0, 0, 0.95);
+}
+
+/* Recessed Crimson-Black Instrument Well */
+.ms-well {
+  background: linear-gradient(180deg, rgba(13, 6, 10, 0.92) 0%, rgba(19, 9, 15, 0.92) 100%);
+  border: 1px solid rgba(255, 77, 84, 0.22);
+  border-radius: 1px;
+  box-shadow:
+    0 2px 6px 0 rgba(0, 0, 0, 0.72) inset,
+    0 1px 0 0 rgba(255, 77, 84, 0.06);
+}
+
+/* Recessed High-Contrast Numeric Value Box */
+.ms-oled {
+  background: linear-gradient(180deg, #1b0a12 0%, #12060b 100%);
+  border: 1px solid rgba(255, 77, 84, 0.55);
+  border-radius: 1px;
+  box-shadow:
+    0 1px 4px 0 rgba(0, 0, 0, 0.85) inset,
+    0 0 0 1px rgba(255, 77, 84, 0.08);
+}
+
+/* Sharp Crimson-Void Input Surface */
+.ms-input {
+  background: linear-gradient(180deg, #12070c 0%, #180a11 100%);
+  border: 1px solid rgba(255, 77, 84, 0.34);
+  border-radius: 1px;
+  color: #f3f7fa;
+  box-shadow:
+    0 1px 3px 0 rgba(0, 0, 0, 0.7) inset,
+    0 1px 0 0 rgba(255, 77, 84, 0.05);
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
+}
+
+.ms-input:hover:not(:disabled) {
+  border-color: rgba(94, 246, 255, 0.65);
+  background: linear-gradient(180deg, #160910 0%, #1d0d16 100%);
+}
+
+.ms-input:focus,
+.ms-input:focus-within {
+  border-color: rgba(94, 246, 255, 0.95);
+  box-shadow:
+    0 1px 3px 0 rgba(0, 0, 0, 0.7) inset,
+    0 0 0 1px rgba(94, 246, 255, 0.4),
+    0 0 12px -4px rgba(94, 246, 255, 0.35);
+  outline: none;
+}
+
+/* Secondary Tactical Button */
+.ms-btn-secondary {
+  background: linear-gradient(180deg, rgba(36, 14, 24, 0.95) 0%, rgba(22, 9, 15, 0.98) 100%);
+  border: 1px solid rgba(255, 77, 84, 0.55);
+  border-radius: 1px;
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% calc(100% - 7px),
+    calc(100% - 7px) 100%,
+    0 100%
+  );
+  color: #e6eef5;
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  box-shadow:
+    0 1px 0 0 rgba(255, 77, 84, 0.15) inset,
+    0 2px 6px -2px rgba(0, 0, 0, 0.8);
+  transition:
+    background 0.14s ease,
+    border-color 0.14s ease,
+    color 0.14s ease,
+    box-shadow 0.14s ease,
+    transform 0.08s ease;
+}
+
+.ms-btn-secondary:hover:not(:disabled) {
+  background: linear-gradient(90deg, rgba(94, 246, 255, 0.2) 0%, rgba(34, 15, 25, 0.96) 100%);
+  border-color: rgba(94, 246, 255, 0.88);
+  color: #5ef6ff;
+  box-shadow: 0 0 14px -4px rgba(94, 246, 255, 0.42);
+}
+
+.ms-btn-secondary:active:not(:disabled) {
+  transform: translateY(0.5px) scale(0.99);
+}
+
+/* Ice Cyan Action Button */
+.ms-btn-cyan {
+  background: linear-gradient(180deg, rgba(94, 246, 255, 0.16) 0%, rgba(18, 22, 28, 0.92) 100%);
+  border: 1px solid rgba(94, 246, 255, 0.68);
+  border-radius: 1px;
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% calc(100% - 7px),
+    calc(100% - 7px) 100%,
+    0 100%
+  );
+  color: #5ef6ff;
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  transition: background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease, transform 0.08s ease;
+}
+
+.ms-btn-cyan:hover:not(:disabled) {
+  background: linear-gradient(180deg, rgba(94, 246, 255, 0.26) 0%, rgba(94, 246, 255, 0.12) 100%);
+  border-color: #9efaff;
+  color: #ffffff;
+  box-shadow: 0 0 16px -3px rgba(94, 246, 255, 0.5);
+}
+
+.ms-btn-cyan:active:not(:disabled) {
+  transform: translateY(0.5px) scale(0.99);
+}
+
+/* Primary Cyber Yellow (#FCEE0A) Execute Trigger */
+.ms-btn-primary {
+  background: linear-gradient(180deg, #fcee0a 0%, #e5d800 100%);
+  border: 1px solid #fff87a;
+  border-radius: 1px;
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% calc(100% - 10px),
+    calc(100% - 10px) 100%,
+    0 100%
+  );
+  color: #090508;
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  box-shadow:
+    0 1px 0 0 rgba(255, 255, 255, 0.5) inset,
+    0 0 22px -5px rgba(252, 238, 10, 0.6),
+    0 4px 12px -4px rgba(0, 0, 0, 0.88);
+  transition: filter 0.14s ease, transform 0.08s ease, box-shadow 0.14s ease;
+}
+
+.ms-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+  box-shadow:
+    0 1px 0 0 rgba(255, 255, 255, 0.65) inset,
+    0 0 28px -2px rgba(252, 238, 10, 0.78),
+    0 6px 16px -4px rgba(0, 0, 0, 0.92);
+}
+
+.ms-btn-primary:active:not(:disabled) {
+  transform: translateY(0.5px) scale(0.985);
+}
+
+.ms-btn-primary:disabled {
+  background: linear-gradient(180deg, #211018 0%, #160a10 100%);
+  border-color: rgba(255, 77, 84, 0.24);
+  color: #6b4652;
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+/* Status Indicator Pips */
+.ms-led-emerald {
+  background-color: #34d399;
+  box-shadow: 0 0 7px rgba(52, 211, 153, 0.85);
+}
+
+.ms-led-cyan {
+  background-color: #5ef6ff;
+  box-shadow: 0 0 7px rgba(94, 246, 255, 0.85);
+}
+
+.ms-led-red {
+  background-color: #ff4d54;
+  box-shadow: 0 0 7px rgba(255, 77, 84, 0.85);
+}
+
+.ms-led-yellow {
+  background-color: #fcee0a;
+  box-shadow: 0 0 7px rgba(252, 238, 10, 0.85);
+}
+
+.ms-led-amber {
+  background-color: #fbbf24;
+  box-shadow: 0 0 7px rgba(251, 191, 36, 0.85);
+}
+
+.ms-led-rose {
+  background-color: #ff3b5c;
+  box-shadow: 0 0 7px rgba(255, 59, 92, 0.85);
+}
+
+/* Condensed Section Headings & Telemetry Indices */
+.ms-section-label {
+  font-family: var(--font-display);
+  font-size: 0.875rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #eef4f8;
+}
+
+.ms-hud-index {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #ff6b70;
+  font-variant-numeric: tabular-nums;
+}
+
+.ms-hud-rule {
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    rgba(94, 246, 255, 0.85) 0%,
+    rgba(94, 246, 255, 0.35) 55%,
+    rgba(255, 77, 84, 0.25) 100%
+  );
+}
+
+/* Floating Radix Popover / Select / Tooltip Surface */
+.ms-popover {
+  background: linear-gradient(180deg, #1b0c14 0%, #10060b 100%);
+  border: 1px solid rgba(94, 246, 255, 0.45);
+  border-top: 2px solid #5ef6ff;
+  border-radius: 1px;
+  box-shadow:
+    0 1px 0 0 rgba(94, 246, 255, 0.18) inset,
+    0 22px 52px -12px rgba(0, 0, 0, 0.96);
+}
+
+/* Resizable panel handle active drag states (react-resizable-panels v4) */
+.ms-resize-handle[data-separator="hover"] .ms-resize-line,
+.ms-resize-handle[data-separator="active"] .ms-resize-line {
+  width: 2px;
+  background-color: rgba(94, 246, 255, 0.95);
+  box-shadow: 0 0 8px rgba(94, 246, 255, 0.65);
+}
+
+.ms-resize-handle[data-separator="hover"] .ms-resize-pill,
+.ms-resize-handle[data-separator="active"] .ms-resize-pill {
+  opacity: 1;
+}
+
+/* Crisp entry & telemetry micro-animations */
+@keyframes msFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes msModalPop {
+  from {
+    opacity: 0;
+    transform: scale(0.98) translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes msTooltipIn {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes msShimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.ms-animate-in {
+  animation: msFadeIn 0.14s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ms-modal-pop {
+  animation: msModalPop 0.16s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ms-tooltip-in {
+  animation: msTooltipIn 0.11s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ms-progress-shimmer {
+  background-size: 200% 100%;
+  animation: msShimmer 2s linear infinite;
+}
+
+.ms-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Coral-Crimson Vertical Scrollbar */
+.studio-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: #ff4d54 rgba(20, 8, 14, 0.7);
+}
+
+.studio-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+.studio-scroll::-webkit-scrollbar-track {
+  background: rgba(20, 8, 14, 0.65);
+  border-left: 1px solid rgba(255, 77, 84, 0.15);
+}
+
+.studio-scroll::-webkit-scrollbar-thumb {
+  background-color: #ff4d54;
+  border-radius: 0px;
+}
+
+.studio-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: #5ef6ff;
+}
+
+/* React Flow Tactical Graph Overrides */
+.react-flow__controls {
+  background: #13080e !important;
+  border: 1px solid rgba(255, 77, 84, 0.4) !important;
+  border-radius: 1px !important;
+  overflow: hidden;
+  box-shadow:
+    0 1px 0 0 rgba(94, 246, 255, 0.12) inset,
+    0 12px 28px rgba(0, 0, 0, 0.88) !important;
+}
+
+.react-flow__controls-button {
+  background: transparent !important;
+  border-bottom: 1px solid rgba(255, 77, 84, 0.22) !important;
+  fill: #ff8e92 !important;
+}
+
+.react-flow__controls-button:hover {
+  background: rgba(94, 246, 255, 0.16) !important;
+  fill: #5ef6ff !important;
+}
+
+.react-flow__minimap {
+  background: #11070c !important;
+  border: 1px solid rgba(255, 77, 84, 0.4) !important;
+  border-radius: 1px !important;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.88) !important;
+}
+
+.react-flow__attribution {
+  background: rgba(17, 7, 12, 0.9) !important;
+  color: rgba(255, 142, 146, 0.65) !important;
+  font-size: 9px !important;
+  padding: 1px 5px !important;
+  border-radius: 0px !important;
+}
+
+.react-flow__attribution a {
+  color: rgba(94, 246, 255, 0.78) !important;
+}

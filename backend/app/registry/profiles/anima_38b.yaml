@@ -1,0 +1,261 @@
+id: anima_38b
+name: "Anima 3.8B (52-Block Cosmos-Predict2 DiT)"
+family: anima
+expected_block_count: 52
+default_output_dtype: bf16
+fingerprint:
+  required_key_patterns:
+    - "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?llm_adapter\\."
+    - "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.0\\."
+    - "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.51\\."
+  forbidden_key_patterns:
+    - "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.52\\."
+    - "(^|\\.)double_blocks\\."
+    - "(^|\\.)rope\\.bands$"
+  shape_invariants: []
+components:
+  - id: dit_blocks
+    label: "Cosmos-Predict2 DiT Blocks"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\."
+    default_alpha: 0.5
+  - id: llm_adapter
+    label: "LLM Text Adapter"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?llm_adapter\\."
+    default_alpha: 0.0
+  - id: embedders
+    label: "Patch & Time Embedders"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?(x_embedder|t_embedder|t_embedding_norm|pos_embedder|final_layer)\\."
+    default_alpha: 0.0
+blocks:
+  - id: B00
+    label: "DiT Block 00"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.0\\."
+    group: early
+  - id: B01
+    label: "DiT Block 01"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.1\\."
+    group: early
+  - id: B02
+    label: "DiT Block 02"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.2\\."
+    group: early
+  - id: B03
+    label: "DiT Block 03"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.3\\."
+    group: early
+  - id: B04
+    label: "DiT Block 04"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.4\\."
+    group: early
+  - id: B05
+    label: "DiT Block 05"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.5\\."
+    group: early
+  - id: B06
+    label: "DiT Block 06"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.6\\."
+    group: early
+  - id: B07
+    label: "DiT Block 07"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.7\\."
+    group: early
+  - id: B08
+    label: "DiT Block 08"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.8\\."
+    group: early
+  - id: B09
+    label: "DiT Block 09"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.9\\."
+    group: early
+  - id: B10
+    label: "DiT Block 10"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.10\\."
+    group: early
+  - id: B11
+    label: "DiT Block 11"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.11\\."
+    group: early
+  - id: B12
+    label: "DiT Block 12"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.12\\."
+    group: early
+  - id: B13
+    label: "DiT Block 13"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.13\\."
+    group: early
+  - id: B14
+    label: "DiT Block 14"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.14\\."
+    group: early
+  - id: B15
+    label: "DiT Block 15"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.15\\."
+    group: early
+  - id: B16
+    label: "DiT Block 16"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.16\\."
+    group: early
+  - id: B17
+    label: "DiT Block 17"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.17\\."
+    group: mid
+  - id: B18
+    label: "DiT Block 18"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.18\\."
+    group: mid
+  - id: B19
+    label: "DiT Block 19"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.19\\."
+    group: mid
+  - id: B20
+    label: "DiT Block 20"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.20\\."
+    group: mid
+  - id: B21
+    label: "DiT Block 21"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.21\\."
+    group: mid
+  - id: B22
+    label: "DiT Block 22"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.22\\."
+    group: mid
+  - id: B23
+    label: "DiT Block 23"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.23\\."
+    group: mid
+  - id: B24
+    label: "DiT Block 24"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.24\\."
+    group: mid
+  - id: B25
+    label: "DiT Block 25"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.25\\."
+    group: mid
+  - id: B26
+    label: "DiT Block 26"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.26\\."
+    group: mid
+  - id: B27
+    label: "DiT Block 27"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.27\\."
+    group: mid
+  - id: B28
+    label: "DiT Block 28"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.28\\."
+    group: mid
+  - id: B29
+    label: "DiT Block 29"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.29\\."
+    group: mid
+  - id: B30
+    label: "DiT Block 30"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.30\\."
+    group: mid
+  - id: B31
+    label: "DiT Block 31"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.31\\."
+    group: mid
+  - id: B32
+    label: "DiT Block 32"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.32\\."
+    group: mid
+  - id: B33
+    label: "DiT Block 33"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.33\\."
+    group: mid
+  - id: B34
+    label: "DiT Block 34"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.34\\."
+    group: late
+  - id: B35
+    label: "DiT Block 35"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.35\\."
+    group: late
+  - id: B36
+    label: "DiT Block 36"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.36\\."
+    group: late
+  - id: B37
+    label: "DiT Block 37"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.37\\."
+    group: late
+  - id: B38
+    label: "DiT Block 38"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.38\\."
+    group: late
+  - id: B39
+    label: "DiT Block 39"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.39\\."
+    group: late
+  - id: B40
+    label: "DiT Block 40"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.40\\."
+    group: late
+  - id: B41
+    label: "DiT Block 41"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.41\\."
+    group: late
+  - id: B42
+    label: "DiT Block 42"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.42\\."
+    group: late
+  - id: B43
+    label: "DiT Block 43"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.43\\."
+    group: late
+  - id: B44
+    label: "DiT Block 44"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.44\\."
+    group: late
+  - id: B45
+    label: "DiT Block 45"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.45\\."
+    group: late
+  - id: B46
+    label: "DiT Block 46"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.46\\."
+    group: late
+  - id: B47
+    label: "DiT Block 47"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.47\\."
+    group: late
+  - id: B48
+    label: "DiT Block 48"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.48\\."
+    group: late
+  - id: B49
+    label: "DiT Block 49"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.49\\."
+    group: late
+  - id: B50
+    label: "DiT Block 50"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.50\\."
+    group: late
+  - id: B51
+    label: "DiT Block 51"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.51\\."
+    group: late
+protected_keys:
+  - id: llm_adapter_lock
+    label: "LLM Adapter"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?llm_adapter\\..*"
+    policy: pass_through
+    reason: "Merging the LLM text-alignment adapter collapses prompt adherence."
+  - id: adaln_lock
+    label: "AdaLN Modulation"
+    pattern: ".*adaln.*"
+    policy: pass_through
+    reason: "Adaptive LayerNorm scales are sensitive to interpolation drift."
+  - id: embedder_lock
+    label: "Patch & Time Embedders"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?(x_embedder|final_layer|t_embedder|t_embedding_norm|pos_embedder)\\..*"
+    policy: pass_through
+    reason: "Protects latent patchify/unpatchify boundaries and timestep embeddings."
+variant_detectors:
+  - id: fp8_quantized
+    label: "FP8 Weights"
+    key_patterns: []
+    metadata_keys: []
+    required_dtypes: [F8_E4M3, F8_E5M2]
+    severity: warning
+    reason: "FP8 tensors will be upcast to FP32 during merge arithmetic."

@@ -1,0 +1,56 @@
+[project]
+name = "mergestudio-backend"
+version = "0.1.0"
+description = "MergeStudio streaming checkpoint merger & analyzer backend"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "pydantic>=2.10.0",
+    "pydantic-settings>=2.7.0",
+    "pyyaml>=6.0.2",
+    "safetensors>=0.4.5",
+    "torch>=2.7.0",
+    "numpy>=2.0.0",
+    "scipy>=1.14.0",
+    "sd-mecha>=1.0.0",
+    "tqdm>=4.66.0",
+    "httpx>=0.28.0",
+    "websockets>=13.0",
+    "psutil>=6.0.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.25.0",
+    "ruff>=0.9.0",
+]
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
+
+[tool.uv.sources]
+torch = [
+    { index = "pytorch-cu128", marker = "sys_platform == 'win32' or sys_platform == 'linux'" },
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+cache_dir = ".runtime/pytest_cache"
+addopts = ["--basetemp=.runtime/pytest-tmp"]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/fixtures/synth_factory.py" = ["E501"]
+"tests/test_phase1_fixtures.py" = ["E501"]

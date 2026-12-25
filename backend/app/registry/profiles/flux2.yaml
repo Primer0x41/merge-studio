@@ -1,0 +1,268 @@
+id: flux2
+name: "FLUX.2 (8 Double + 48 Single DiT)"
+family: flux
+expected_block_count: 56
+default_output_dtype: bf16
+fingerprint:
+  required_key_patterns:
+    - "^(model\\.diffusion_model\\.)?double_blocks\\.0\\."
+    - "^(model\\.diffusion_model\\.)?double_blocks\\.7\\."
+    - "^(model\\.diffusion_model\\.)?single_blocks\\.0\\."
+    - "^(model\\.diffusion_model\\.)?single_blocks\\.47\\."
+  forbidden_key_patterns:
+    - "^(model\\.diffusion_model\\.)?double_blocks\\.8\\."
+    - "(^|\\.)llm_adapter\\."
+    - "(^|\\.)rope\\.bands$"
+  shape_invariants: []
+components:
+  - id: double_stream
+    label: "Double-Stream Blocks"
+    pattern: "^(model\\.diffusion_model\\.)?double_blocks\\."
+    default_alpha: 0.5
+  - id: single_stream
+    label: "Single-Stream Blocks"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\."
+    default_alpha: 0.5
+  - id: embedders
+    label: "Input / Final Projections"
+    pattern: "^(model\\.diffusion_model\\.)?(img_in|txt_in|time_in|guidance_in|final_layer)\\."
+    default_alpha: 0.0
+blocks:
+  - id: DB00
+    label: "Double Block 00"
+    pattern: "^(model\\.diffusion_model\\.)?double_blocks\\.0\\."
+    group: double
+  - id: DB01
+    label: "Double Block 01"
+    pattern: "^(model\\.diffusion_model\\.)?double_blocks\\.1\\."
+    group: double
+  - id: DB02
+    label: "Double Block 02"
+    pattern: "^(model\\.diffusion_model\\.)?double_blocks\\.2\\."
+    group: double
+  - id: DB03
+    label: "Double Block 03"
+    pattern: "^(model\\.diffusion_model\\.)?double_blocks\\.3\\."
+    group: double
+  - id: DB04
+    label: "Double Block 04"
+    pattern: "^(model\\.diffusion_model\\.)?double_blocks\\.4\\."
+    group: double
+  - id: DB05
+    label: "Double Block 05"
+    pattern: "^(model\\.diffusion_model\\.)?double_blocks\\.5\\."
+    group: double
+  - id: DB06
+    label: "Double Block 06"
+    pattern: "^(model\\.diffusion_model\\.)?double_blocks\\.6\\."
+    group: double
+  - id: DB07
+    label: "Double Block 07"
+    pattern: "^(model\\.diffusion_model\\.)?double_blocks\\.7\\."
+    group: double
+  - id: SB00
+    label: "Single Block 00"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.0\\."
+    group: single
+  - id: SB01
+    label: "Single Block 01"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.1\\."
+    group: single
+  - id: SB02
+    label: "Single Block 02"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.2\\."
+    group: single
+  - id: SB03
+    label: "Single Block 03"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.3\\."
+    group: single
+  - id: SB04
+    label: "Single Block 04"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.4\\."
+    group: single
+  - id: SB05
+    label: "Single Block 05"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.5\\."
+    group: single
+  - id: SB06
+    label: "Single Block 06"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.6\\."
+    group: single
+  - id: SB07
+    label: "Single Block 07"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.7\\."
+    group: single
+  - id: SB08
+    label: "Single Block 08"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.8\\."
+    group: single
+  - id: SB09
+    label: "Single Block 09"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.9\\."
+    group: single
+  - id: SB10
+    label: "Single Block 10"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.10\\."
+    group: single
+  - id: SB11
+    label: "Single Block 11"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.11\\."
+    group: single
+  - id: SB12
+    label: "Single Block 12"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.12\\."
+    group: single
+  - id: SB13
+    label: "Single Block 13"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.13\\."
+    group: single
+  - id: SB14
+    label: "Single Block 14"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.14\\."
+    group: single
+  - id: SB15
+    label: "Single Block 15"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.15\\."
+    group: single
+  - id: SB16
+    label: "Single Block 16"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.16\\."
+    group: single
+  - id: SB17
+    label: "Single Block 17"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.17\\."
+    group: single
+  - id: SB18
+    label: "Single Block 18"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.18\\."
+    group: single
+  - id: SB19
+    label: "Single Block 19"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.19\\."
+    group: single
+  - id: SB20
+    label: "Single Block 20"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.20\\."
+    group: single
+  - id: SB21
+    label: "Single Block 21"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.21\\."
+    group: single
+  - id: SB22
+    label: "Single Block 22"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.22\\."
+    group: single
+  - id: SB23
+    label: "Single Block 23"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.23\\."
+    group: single
+  - id: SB24
+    label: "Single Block 24"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.24\\."
+    group: single
+  - id: SB25
+    label: "Single Block 25"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.25\\."
+    group: single
+  - id: SB26
+    label: "Single Block 26"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.26\\."
+    group: single
+  - id: SB27
+    label: "Single Block 27"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.27\\."
+    group: single
+  - id: SB28
+    label: "Single Block 28"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.28\\."
+    group: single
+  - id: SB29
+    label: "Single Block 29"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.29\\."
+    group: single
+  - id: SB30
+    label: "Single Block 30"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.30\\."
+    group: single
+  - id: SB31
+    label: "Single Block 31"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.31\\."
+    group: single
+  - id: SB32
+    label: "Single Block 32"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.32\\."
+    group: single
+  - id: SB33
+    label: "Single Block 33"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.33\\."
+    group: single
+  - id: SB34
+    label: "Single Block 34"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.34\\."
+    group: single
+  - id: SB35
+    label: "Single Block 35"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.35\\."
+    group: single
+  - id: SB36
+    label: "Single Block 36"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.36\\."
+    group: single
+  - id: SB37
+    label: "Single Block 37"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.37\\."
+    group: single
+  - id: SB38
+    label: "Single Block 38"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.38\\."
+    group: single
+  - id: SB39
+    label: "Single Block 39"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.39\\."
+    group: single
+  - id: SB40
+    label: "Single Block 40"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.40\\."
+    group: single
+  - id: SB41
+    label: "Single Block 41"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.41\\."
+    group: single
+  - id: SB42
+    label: "Single Block 42"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.42\\."
+    group: single
+  - id: SB43
+    label: "Single Block 43"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.43\\."
+    group: single
+  - id: SB44
+    label: "Single Block 44"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.44\\."
+    group: single
+  - id: SB45
+    label: "Single Block 45"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.45\\."
+    group: single
+  - id: SB46
+    label: "Single Block 46"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.46\\."
+    group: single
+  - id: SB47
+    label: "Single Block 47"
+    pattern: "^(model\\.diffusion_model\\.)?single_blocks\\.47\\."
+    group: single
+protected_keys:
+  - id: flux2_embedders
+    label: "Embedders & Final Layer"
+    pattern: "^(model\\.diffusion_model\\.)?(img_in|txt_in|time_in|guidance_in|final_layer)\\..*"
+    policy: pass_through
+    reason: "Preserves input/output projection geometry across FLUX.2 merges."
+variant_detectors:
+  - id: fp8_quantized
+    label: "FP8 Weights"
+    key_patterns: []
+    metadata_keys: []
+    required_dtypes: [F8_E4M3, F8_E5M2]
+    severity: warning
+    reason: "FP8 tensors will be upcast to FP32 during merge arithmetic."

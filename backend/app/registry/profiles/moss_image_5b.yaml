@@ -1,0 +1,239 @@
+id: moss_image_5b
+name: "MOSS-Image 5B (42-Block DiT)"
+family: moss_image
+expected_block_count: 42
+default_output_dtype: bf16
+fingerprint:
+  required_key_patterns:
+    - "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(transformer_blocks|blocks|layers)\\.0\\."
+    - "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(transformer_blocks|blocks|layers)\\.41\\."
+    - "(^|\\.)(rope\\.bands$|final_linear_video\\.|video_head_modulation\\.|proj\\.ffn_up_gate\\.)"
+  forbidden_key_patterns:
+    - "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(transformer_blocks|blocks|layers)\\.42\\."
+    - "(^|\\.)llm_adapter\\."
+    - "(^|\\.)double_blocks\\."
+  shape_invariants: []
+components:
+  - id: dit_blocks
+    label: "MOSS DiT Blocks"
+    pattern: "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(transformer_blocks|blocks|layers)\\."
+    default_alpha: 0.5
+  - id: rope
+    label: "RoPE Frequency Buffers"
+    pattern: ".*rope\\.bands.*"
+    default_alpha: 0.0
+  - id: embedders
+    label: "Input / Final Projections"
+    pattern: "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(img_in|txt_in|x_embedder|final_layer|final_linear_video|video_head_modulation|video_embedder|text_embedder|time_embedding)\\."
+    default_alpha: 0.0
+  - id: vae
+    label: "Bundled VAE"
+    pattern: "^vae\\."
+    default_alpha: 0.0
+blocks:
+  - id: B00
+    label: "DiT Block 00"
+    pattern: "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(transformer_blocks|blocks|layers)\\.0\\."
+    group: early
+  - id: B01
+    label: "DiT Block 01"
+    pattern: "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(transformer_blocks|blocks|layers)\\.1\\."
+    group: early
+  - id: B02
+    label: "DiT Block 02"
+    pattern: "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(transformer_blocks|blocks|layers)\\.2\\."
+    group: early
+  - id: B03
+    label: "DiT Block 03"
+    pattern: "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(transformer_blocks|blocks|layers)\\.3\\."
+    group: early
+  - id: B04
+    label: "DiT Block 04"
+    pattern: "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(transformer_blocks|blocks|layers)\\.4\\."
+    group: early
+  - id: B05
+    label: "DiT Block 05"
+    pattern: "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(transformer_blocks|blocks|layers)\\.5\\."
+    group: early
+  - id: B06
+    label: "DiT Block 06"
+    pattern: "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(transformer_blocks|blocks|layers)\\.6\\."
+    group: early
+  - id: B07
+    label: "DiT Block 07"
+    pattern: "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(transformer_blocks|blocks|layers)\\.7\\."
+    group: early
+  - id: B08
+    label: "DiT Block 08"
+    pattern: "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(transformer_blocks|blocks|layers)\\.8\\."
+    group: early
+  - id: B09
+    label: "DiT Block 09"
+    pattern: "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(transformer_blocks|blocks|layers)\\.9\\."
+    group: early
+  - id: B10
+    label: "DiT Block 10"
+    pattern: "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(transformer_blocks|blocks|layers)\\.10\\."
+    group: early
+  - id: B11
+    label: "DiT Block 11"
+    pattern: "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(transformer_blocks|blocks|layers)\\.11\\."
+    group: early
+  - id: B12
+    label: "DiT Block 12"
+    pattern: "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(transformer_blocks|blocks|layers)\\.12\\."
+    group: early
+  - id: B13
+    label: "DiT Block 13"
+    pattern: "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(transformer_blocks|blocks|layers)\\.13\\."
+    group: early
+  - id: B14
+    label: "DiT Block 14"
+    pattern: "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(transformer_blocks|blocks|layers)\\.14\\."
+    group: mid
+  - id: B15
+    label: "DiT Block 15"
+    pattern: "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(transformer_blocks|blocks|layers)\\.15\\."
+    group: mid
+  - id: B16
+    label: "DiT Block 16"
+    pattern: "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(transformer_blocks|blocks|layers)\\.16\\."
+    group: mid
+  - id: B17
+    label: "DiT Block 17"
+    pattern: "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(transformer_blocks|blocks|layers)\\.17\\."
+    group: mid
+  - id: B18
+    label: "DiT Block 18"
+    pattern: "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(transformer_blocks|blocks|layers)\\.18\\."
+    group: mid
+  - id: B19
+    label: "DiT Block 19"
+    pattern: "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(transformer_blocks|blocks|layers)\\.19\\."
+    group: mid
+  - id: B20
+    label: "DiT Block 20"
+    pattern: "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(transformer_blocks|blocks|layers)\\.20\\."
+    group: mid
+  - id: B21
+    label: "DiT Block 21"
+    pattern: "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(transformer_blocks|blocks|layers)\\.21\\."
+    group: mid
+  - id: B22
+    label: "DiT Block 22 (Skip-Layer 22)"
+    pattern: "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(transformer_blocks|blocks|layers)\\.22\\."
+    group: skip_layer_band
+  - id: B23
+    label: "DiT Block 23"
+    pattern: "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(transformer_blocks|blocks|layers)\\.23\\."
+    group: mid
+  - id: B24
+    label: "DiT Block 24"
+    pattern: "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(transformer_blocks|blocks|layers)\\.24\\."
+    group: mid
+  - id: B25
+    label: "DiT Block 25"
+    pattern: "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(transformer_blocks|blocks|layers)\\.25\\."
+    group: mid
+  - id: B26
+    label: "DiT Block 26"
+    pattern: "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(transformer_blocks|blocks|layers)\\.26\\."
+    group: mid
+  - id: B27
+    label: "DiT Block 27"
+    pattern: "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(transformer_blocks|blocks|layers)\\.27\\."
+    group: mid
+  - id: B28
+    label: "DiT Block 28"
+    pattern: "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(transformer_blocks|blocks|layers)\\.28\\."
+    group: late
+  - id: B29
+    label: "DiT Block 29"
+    pattern: "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(transformer_blocks|blocks|layers)\\.29\\."
+    group: late
+  - id: B30
+    label: "DiT Block 30"
+    pattern: "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(transformer_blocks|blocks|layers)\\.30\\."
+    group: late
+  - id: B31
+    label: "DiT Block 31"
+    pattern: "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(transformer_blocks|blocks|layers)\\.31\\."
+    group: late
+  - id: B32
+    label: "DiT Block 32"
+    pattern: "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(transformer_blocks|blocks|layers)\\.32\\."
+    group: late
+  - id: B33
+    label: "DiT Block 33"
+    pattern: "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(transformer_blocks|blocks|layers)\\.33\\."
+    group: late
+  - id: B34
+    label: "DiT Block 34"
+    pattern: "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(transformer_blocks|blocks|layers)\\.34\\."
+    group: late
+  - id: B35
+    label: "DiT Block 35"
+    pattern: "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(transformer_blocks|blocks|layers)\\.35\\."
+    group: late
+  - id: B36
+    label: "DiT Block 36"
+    pattern: "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(transformer_blocks|blocks|layers)\\.36\\."
+    group: late
+  - id: B37
+    label: "DiT Block 37"
+    pattern: "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(transformer_blocks|blocks|layers)\\.37\\."
+    group: late
+  - id: B38
+    label: "DiT Block 38"
+    pattern: "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(transformer_blocks|blocks|layers)\\.38\\."
+    group: late
+  - id: B39
+    label: "DiT Block 39"
+    pattern: "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(transformer_blocks|blocks|layers)\\.39\\."
+    group: late
+  - id: B40
+    label: "DiT Block 40"
+    pattern: "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(transformer_blocks|blocks|layers)\\.40\\."
+    group: late
+  - id: B41
+    label: "DiT Block 41"
+    pattern: "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(transformer_blocks|blocks|layers)\\.41\\."
+    group: late
+protected_keys:
+  - id: rope_bands_lock
+    label: "RoPE Buffers"
+    pattern: ".*rope\\.bands.*"
+    policy: pass_through
+    reason: "RoPE positional frequency buffers must remain exact to prevent spatial collapse."
+  - id: moss_embedders_lock
+    label: "Embedders & Final Layer"
+    pattern: "^(model\\.diffusion_model\\.|diffusion_model\\.|net\\.)?(img_in|txt_in|x_embedder|final_layer|final_linear_video|video_head_modulation|video_embedder|text_embedder|time_embedding)\\..*"
+    policy: pass_through
+    reason: "Protects MOSS input/output projection geometry."
+  - id: vae_lock
+    label: "Bundled VAE"
+    pattern: "^vae\\..*"
+    policy: pass_through
+    reason: "Protects bundled VAE weights from blending distortion."
+variant_detectors:
+  - id: int8_convrot
+    label: "INT8 ConvRot"
+    key_patterns: [".*(weight_scale|convrot|hadamard).*"]
+    metadata_keys: [quantization.int8_convrot]
+    required_dtypes: [I8]
+    severity: block
+    reason: "INT8 ConvRot quantized checkpoints require dequantization acknowledgement before merging."
+  - id: unfused_qkv
+    label: "Unfused QKV"
+    key_patterns: ["\\.(q_proj|to_q)\\.(weight|bias)$"]
+    metadata_keys: []
+    required_dtypes: []
+    severity: info
+    reason: "Unfused Q/K/V projection layout detected; cannot mix directly with fused QKV without converter."
+  - id: fused_qkv
+    label: "Fused QKV"
+    key_patterns: ["\\.qkv\\.(weight|bias)$"]
+    metadata_keys: []
+    required_dtypes: []
+    severity: info
+    reason: "Fused QKV projection layout detected."

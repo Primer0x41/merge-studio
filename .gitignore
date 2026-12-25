@@ -1,0 +1,40 @@
+# Python / uv / venv
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+backend/.venv/
+venv/
+backend/venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Node / Frontend
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# MergeStudio runtime & generated outputs
+.runtime/
+outputs/
+*.safetensors
+*.ckpt
+*.pt
+*.pth
+*.bin
+*.gguf
+*.tmp
+*.zip
+*.log
+
+# Secrets & local overrides
+.env
+.env.*
+!.env.example
+
+# OS / Editor noise
+.DS_Store
+Thumbs.db
+desktop.ini

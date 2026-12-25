@@ -1,0 +1,165 @@
+id: anima_2b
+name: "Anima 2B (28-Block Cosmos-Predict2 DiT)"
+family: anima
+expected_block_count: 28
+default_output_dtype: bf16
+fingerprint:
+  required_key_patterns:
+    - "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?llm_adapter\\."
+    - "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.0\\."
+    - "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.27\\."
+  forbidden_key_patterns:
+    - "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.28\\."
+    - "(^|\\.)double_blocks\\."
+    - "(^|\\.)rope\\.bands$"
+  shape_invariants: []
+components:
+  - id: dit_blocks
+    label: "Cosmos-Predict2 DiT Blocks"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\."
+    default_alpha: 0.5
+  - id: llm_adapter
+    label: "LLM Text Adapter"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?llm_adapter\\."
+    default_alpha: 0.0
+  - id: embedders
+    label: "Patch & Time Embedders"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?(x_embedder|t_embedder|t_embedding_norm|pos_embedder|final_layer)\\."
+    default_alpha: 0.0
+blocks:
+  - id: B00
+    label: "DiT Block 00"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.0\\."
+    group: early
+  - id: B01
+    label: "DiT Block 01"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.1\\."
+    group: early
+  - id: B02
+    label: "DiT Block 02"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.2\\."
+    group: early
+  - id: B03
+    label: "DiT Block 03"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.3\\."
+    group: early
+  - id: B04
+    label: "DiT Block 04"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.4\\."
+    group: early
+  - id: B05
+    label: "DiT Block 05"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.5\\."
+    group: early
+  - id: B06
+    label: "DiT Block 06"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.6\\."
+    group: early
+  - id: B07
+    label: "DiT Block 07"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.7\\."
+    group: early
+  - id: B08
+    label: "DiT Block 08"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.8\\."
+    group: early
+  - id: B09
+    label: "DiT Block 09"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.9\\."
+    group: mid
+  - id: B10
+    label: "DiT Block 10"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.10\\."
+    group: mid
+  - id: B11
+    label: "DiT Block 11"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.11\\."
+    group: mid
+  - id: B12
+    label: "DiT Block 12"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.12\\."
+    group: mid
+  - id: B13
+    label: "DiT Block 13"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.13\\."
+    group: mid
+  - id: B14
+    label: "DiT Block 14"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.14\\."
+    group: mid
+  - id: B15
+    label: "DiT Block 15"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.15\\."
+    group: mid
+  - id: B16
+    label: "DiT Block 16"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.16\\."
+    group: mid
+  - id: B17
+    label: "DiT Block 17"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.17\\."
+    group: mid
+  - id: B18
+    label: "DiT Block 18"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.18\\."
+    group: late
+  - id: B19
+    label: "DiT Block 19"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.19\\."
+    group: late
+  - id: B20
+    label: "DiT Block 20"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.20\\."
+    group: late
+  - id: B21
+    label: "DiT Block 21"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.21\\."
+    group: late
+  - id: B22
+    label: "DiT Block 22"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.22\\."
+    group: late
+  - id: B23
+    label: "DiT Block 23"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.23\\."
+    group: late
+  - id: B24
+    label: "DiT Block 24"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.24\\."
+    group: late
+  - id: B25
+    label: "DiT Block 25"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.25\\."
+    group: late
+  - id: B26
+    label: "DiT Block 26"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.26\\."
+    group: late
+  - id: B27
+    label: "DiT Block 27"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?blocks\\.27\\."
+    group: late
+protected_keys:
+  - id: llm_adapter_lock
+    label: "LLM Adapter"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?llm_adapter\\..*"
+    policy: pass_through
+    reason: "Merging the LLM text-alignment adapter collapses prompt adherence."
+  - id: adaln_lock
+    label: "AdaLN Modulation"
+    pattern: ".*adaln.*"
+    policy: pass_through
+    reason: "Adaptive LayerNorm scales are sensitive to interpolation drift."
+  - id: embedder_lock
+    label: "Patch & Time Embedders"
+    pattern: "^(net\\.|model\\.diffusion_model\\.|diffusion_model\\.)?(x_embedder|final_layer|t_embedder|t_embedding_norm|pos_embedder)\\..*"
+    policy: pass_through
+    reason: "Protects latent patchify/unpatchify boundaries and timestep embeddings."
+variant_detectors:
+  - id: fp8_quantized
+    label: "FP8 Weights"
+    key_patterns: []
+    metadata_keys: []
+    required_dtypes: [F8_E4M3, F8_E5M2]
+    severity: warning
+    reason: "FP8 tensors will be upcast to FP32 during merge arithmetic."

@@ -1,0 +1,132 @@
+id: sdxl
+name: "SDXL 1.0 (Base / Refiner)"
+family: sdxl
+expected_block_count: 20
+default_output_dtype: bf16
+fingerprint:
+  required_key_patterns:
+    - "^model\\.diffusion_model\\.input_blocks\\.0\\."
+    - "^model\\.diffusion_model\\.input_blocks\\.8\\."
+    - "^model\\.diffusion_model\\.middle_block\\."
+    - "^model\\.diffusion_model\\.output_blocks\\.8\\."
+    - "^model\\.diffusion_model\\.label_emb\\.0\\.0\\."
+  forbidden_key_patterns:
+    - "^model\\.diffusion_model\\.input_blocks\\.9\\."
+    - "(^|\\.)double_blocks\\."
+    - "(^|\\.)llm_adapter\\."
+    - "(^|\\.)rope\\.bands$"
+  shape_invariants:
+    - key_pattern: "^model\\.diffusion_model\\.label_emb\\.0\\.0\\.bias$"
+      expected_dims: [1280]
+components:
+  - id: unet
+    label: "SDXL UNet"
+    pattern: "^model\\.diffusion_model\\."
+    default_alpha: 0.5
+  - id: clip_l
+    label: "CLIP-L Text Encoder"
+    pattern: "^conditioner\\.embedders\\.0\\."
+    default_alpha: 0.5
+  - id: clip_g
+    label: "OpenCLIP-G Text Encoder"
+    pattern: "^conditioner\\.embedders\\.1\\."
+    default_alpha: 0.5
+  - id: vae
+    label: "VAE (First Stage)"
+    pattern: "^first_stage_model\\."
+    default_alpha: 0.0
+blocks:
+  - id: BASE
+    label: "Base / Embeddings"
+    pattern: "^model\\.diffusion_model\\.(time_embed|label_emb|out)\\."
+    group: base
+  - id: IN00
+    label: "Input Block 00"
+    pattern: "^model\\.diffusion_model\\.input_blocks\\.0\\."
+    group: input
+  - id: IN01
+    label: "Input Block 01"
+    pattern: "^model\\.diffusion_model\\.input_blocks\\.1\\."
+    group: input
+  - id: IN02
+    label: "Input Block 02"
+    pattern: "^model\\.diffusion_model\\.input_blocks\\.2\\."
+    group: input
+  - id: IN03
+    label: "Input Block 03"
+    pattern: "^model\\.diffusion_model\\.input_blocks\\.3\\."
+    group: input
+  - id: IN04
+    label: "Input Block 04"
+    pattern: "^model\\.diffusion_model\\.input_blocks\\.4\\."
+    group: input
+  - id: IN05
+    label: "Input Block 05"
+    pattern: "^model\\.diffusion_model\\.input_blocks\\.5\\."
+    group: input
+  - id: IN06
+    label: "Input Block 06"
+    pattern: "^model\\.diffusion_model\\.input_blocks\\.6\\."
+    group: input
+  - id: IN07
+    label: "Input Block 07"
+    pattern: "^model\\.diffusion_model\\.input_blocks\\.7\\."
+    group: input
+  - id: IN08
+    label: "Input Block 08"
+    pattern: "^model\\.diffusion_model\\.input_blocks\\.8\\."
+    group: input
+  - id: MID
+    label: "Middle Block"
+    pattern: "^model\\.diffusion_model\\.middle_block\\."
+    group: middle
+  - id: OUT00
+    label: "Output Block 00"
+    pattern: "^model\\.diffusion_model\\.output_blocks\\.0\\."
+    group: output
+  - id: OUT01
+    label: "Output Block 01"
+    pattern: "^model\\.diffusion_model\\.output_blocks\\.1\\."
+    group: output
+  - id: OUT02
+    label: "Output Block 02"
+    pattern: "^model\\.diffusion_model\\.output_blocks\\.2\\."
+    group: output
+  - id: OUT03
+    label: "Output Block 03"
+    pattern: "^model\\.diffusion_model\\.output_blocks\\.3\\."
+    group: output
+  - id: OUT04
+    label: "Output Block 04"
+    pattern: "^model\\.diffusion_model\\.output_blocks\\.4\\."
+    group: output
+  - id: OUT05
+    label: "Output Block 05"
+    pattern: "^model\\.diffusion_model\\.output_blocks\\.5\\."
+    group: output
+  - id: OUT06
+    label: "Output Block 06"
+    pattern: "^model\\.diffusion_model\\.output_blocks\\.6\\."
+    group: output
+  - id: OUT07
+    label: "Output Block 07"
+    pattern: "^model\\.diffusion_model\\.output_blocks\\.7\\."
+    group: output
+  - id: OUT08
+    label: "Output Block 08"
+    pattern: "^model\\.diffusion_model\\.output_blocks\\.8\\."
+    group: output
+protected_keys:
+  - id: vae_lock
+    label: "VAE (First Stage)"
+    pattern: "^first_stage_model\\..*"
+    policy: pass_through
+    reason: "Merging VAE weights causes color shift and NaN decoding artifacts."
+variant_detectors:
+  - id: rescaled_fp16
+    label: "Rescaled FP16"
+    key_patterns: []
+    metadata_keys: [modelspec.fp16_rescaled]
+    required_dtypes: []
+    severity: block
+    reason: "Rescaled FP16 checkpoints require explicit acknowledgement before merging."
