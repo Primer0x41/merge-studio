@@ -76,7 +76,7 @@ Checkpoints trained with **epsilon-prediction** cannot be merged with **v-predic
    set "COMMANDLINE_ARGS=-ModelRoots "D:\Models\Checkpoints;D:\Models\LoRAs;D:\Models\VAE" -OutputDir "D:\Merged""
    ```
 3. Save and double-click **`run.bat`**.
-4. Wait for first-run setup to finish (`uv sync` — or automatic `venv` + `pip` if using standard Python — plus `npm install`). Your browser opens **`http://localhost:5173`**.
+4. Wait for first-run setup to finish (`uv sync` — or automatic `venv` + `pip` if using standard Python — plus `npm install`). Your browser opens **`http://127.0.0.1:7870`**.
 5. Keep the launcher console open while merging. Press **`Ctrl+C`** or close it when finished.
 
 </details>
@@ -104,7 +104,7 @@ Checkpoints trained with **epsilon-prediction** cannot be merged with **v-predic
 Pass flags directly from PowerShell / Command Prompt (or append them to a Windows Shortcut's **Target** field). Direct CLI flags override `COMMANDLINE_ARGS` and `.env`:
 ```bat
 run.bat -ModelRoots "D:\My Models\Checkpoints" -OutputDir "D:\Merged" -ComfyUrl "http://127.0.0.1:8188"
-run.bat -ModelRoots "D:\Models" -Port 5174 -NoBrowser
+run.bat -ModelRoots "D:\Models" -Port 7872 -NoBrowser
 
 :: Optional Python runtime overrides (standard pip, custom Python/Conda, or CPU-only)
 run.bat -UsePip -ModelRoots "D:\Models"
@@ -177,7 +177,7 @@ MergeStudio uses a responsive 3-pane workstation layout with a **Top Header**, a
 
 ## 4. Your First Merge in 5 Minutes
 
-1. **Launch MergeStudio** via **`run.bat`** and wait for `http://localhost:5173`.
+1. **Launch MergeStudio** via **`run.bat`** and wait for `http://127.0.0.1:7870`.
 2. **Pick Your Architecture** in the top **Arch** dropdown (e.g., `SDXL 1.0` or `Anima 2.9B`).
 3. **Rescan &amp; Assign Two Checkpoints:** Click **Rescan** in **Model Library**, ensure **Ckpts** + **Match** are active, then click **`A`** on your primary checkpoint and **`B`** on your secondary checkpoint.
 4. **Choose a Clean Starter Method:** Under **Merge Algorithm → Core**, pick **SLERP**. Under **Block Equalizer**, set **Global Weight ($\alpha$) = `0.50`** (or click **Style Late** to keep Model A's composition while pulling Model B's style).

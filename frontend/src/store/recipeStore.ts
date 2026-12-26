@@ -145,7 +145,10 @@ function omitKey<T>(record: Record<string, T>, keyToOmit: string): Record<string
   return out;
 }
 
-export function createDefaultRecipe(architectureId = "sdxl"): RecipeDocument {
+export function createDefaultRecipe(
+  architectureId = "sdxl",
+  defaultCompute?: ComputeConfig,
+): RecipeDocument {
   return {
     architecture_id: architectureId,
     nodes: [
@@ -174,10 +177,15 @@ export function createDefaultRecipe(architectureId = "sdxl"): RecipeDocument {
       heal_nonfinite: false,
       preserve_base_llm_adapter: true,
     },
-    compute: {
-      device: "auto",
-      threads: null,
-    },
+    compute: defaultCompute
+      ? {
+          device: defaultCompute.device,
+          threads: defaultCompute.threads,
+        }
+      : {
+          device: "auto",
+          threads: null,
+        },
     output: {
       filename: "merged.safetensors",
       dtype: "bf16",
@@ -619,6 +627,8 @@ export interface RecipeState {
   selectedNodeId: string | null;
   activePresetId: CurvePresetDef["id"] | null;
   workspaceEpoch: number;
+  defaultCompute: ComputeConfig;
+  computeUserModified: boolean;
 
   compatibilityReport: CompatibilityReport | null;
   validating: boolean;
@@ -669,6 +679,7 @@ export interface RecipeState {
   setOutputMetadata: (partial: Partial<OutputMetadata>) => void;
   setStripEma: (strip: boolean) => void;
   setComputeConfig: (partial: Partial<ComputeConfig>) => void;
+  applyBackendComputeDefaults: (defaults: ComputeConfig) => void;
 
   updateNodePosition: (nodeId: string, x: number, y: number) => void;
   connectNodes: (sourceId: string, targetId: string) => void;
@@ -752,6 +763,8 @@ export const useRecipeStore = create<RecipeState>((set) => ({
   selectedNodeId: PRIMARY_MERGE_ID,
   activePresetId: "flat",
   workspaceEpoch: 0,
+  defaultCompute: { device: "auto", threads: null },
+  computeUserModified: false,
 
   compatibilityReport: null,
   validating: false,
@@ -1438,15 +1451,45 @@ export const useRecipeStore = create<RecipeState>((set) => ({
   },
 
   setComputeConfig: (partial) => {
-    set((state) =>
-      commit(
+    set((state) => ({
+      ...commit(
         state,
         (draft) => {
           draft.compute = { ...draft.compute, ...partial };
         },
         { clearReports: false },
       ),
-    );
+      computeUserModified: true,
+    }));
+  },
+
+  applyBackendComputeDefaults: (defaults) => {
+    set((state) => {
+      const sameDefaults =
+        state.defaultCompute.device === defaults.device &&
+        state.defaultCompute.threads === defaults.threads;
+      const shouldHydrate =
+        !state.computeUserModified &&
+        (state.recipe.compute.device !== defaults.device ||
+          state.recipe.compute.threads !== defaults.threads);
+      if (sameDefaults && !shouldHydrate) {
+        return state;
+      }
+      const nextDefaults: ComputeConfig = {
+        device: defaults.device,
+        threads: defaults.threads,
+      };
+      if (!shouldHydrate) {
+        return { defaultCompute: nextDefaults };
+      }
+      return {
+        defaultCompute: nextDefaults,
+        recipe: {
+          ...state.recipe,
+          compute: { ...nextDefaults },
+        },
+      };
+    });
   },
 
   updateNodePosition: (nodeId, x, y) => {
@@ -1688,6 +1731,7 @@ export const useRecipeStore = create<RecipeState>((set) => ({
       compatibilityReport: null,
       dryRunReport: null,
       diagnosticsReport: null,
+      computeUserModified: true,
     }));
   },
 
@@ -1696,7 +1740,7 @@ export const useRecipeStore = create<RecipeState>((set) => ({
     loraCounter = 1;
     mergeCounter = 1;
     set((state) => ({
-      recipe: createDefaultRecipe(state.recipe.architecture_id),
+      recipe: createDefaultRecipe(state.recipe.architecture_id, state.defaultCompute),
       past: [...state.past, cloneRecipe(state.recipe)].slice(-MAX_HISTORY),
       future: [],
       selectedNodeId: PRIMARY_MERGE_ID,
@@ -1708,6 +1752,7 @@ export const useRecipeStore = create<RecipeState>((set) => ({
       diagnosticsReport: null,
       dryRunning: false,
       analyzing: false,
+      computeUserModified: false,
       workspaceEpoch: state.workspaceEpoch + 1,
     }));
   },
@@ -1725,6 +1770,8 @@ export function resetRecipeStoreForTests(architectureId = "sdxl"): void {
     selectedNodeId: PRIMARY_MERGE_ID,
     activePresetId: "flat",
     workspaceEpoch: 0,
+    defaultCompute: { device: "auto", threads: null },
+    computeUserModified: false,
     compatibilityReport: null,
     validating: false,
     validationError: null,

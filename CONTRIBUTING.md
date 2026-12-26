@@ -1,12 +1,11 @@
 # Contributing to MergeStudio
 
-Thank you for considering contributing to **MergeStudio**! Contributions of all kinds are welcome — from bug reports and documentation improvements to new architecture profiles, merge algorithms, and UI enhancements.
+Thank you for considering contributing to **MergeStudio**! Contributions of all kinds are welcome — from documentation improvements to new architecture profiles, merge algorithms, and UI enhancements.
 
 ---
 
 ## Ways to Contribute
 
-- **Report bugs** or edge cases on real checkpoints.
 - **Add architecture YAML profiles** (`backend/app/registry/profiles/*.yaml`) for new UNet / DiT diffusion families.
 - **Improve merge methods, diagnostics, or UI controls** with accompanying unit tests.
 - **Polish guides &amp; recipes** in `docs/` so beginners can understand new options without ML jargon.
@@ -22,7 +21,7 @@ Thank you for considering contributing to **MergeStudio**! Contributions of all 
 
 ### Install Dependencies
 ```powershell
-git clone https://github.com/Primer0x41/merge-studio.git
+git clone https://github.com/Primer0x41/merge-studio.git MergeStudio
 cd MergeStudio
 
 # Backend dependencies — Option A: uv (recommended)
@@ -42,13 +41,13 @@ npm install
 ### Run Locally
 Use `run.bat` from the repository root (auto-detects `uv` or falls back to standard Python `venv` + `pip`), or start the two dev servers in separate terminals:
 ```powershell
-# Terminal 1 — Backend API (http://127.0.0.1:8000)
+# Terminal 1 — Backend API (http://127.0.0.1:7871)
 cd backend
-uv run uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+uv run uvicorn app.main:app --host 127.0.0.1 --port 7871 --reload
 # Or with standard venv:
-# .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+# .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 7871 --reload
 
-# Terminal 2 — Frontend UI (http://localhost:5173)
+# Terminal 2 — Frontend UI (http://127.0.0.1:7870)
 cd frontend
 npm run dev
 ```

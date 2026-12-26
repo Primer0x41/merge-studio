@@ -53,4 +53,3 @@ select = ["E", "F", "I", "UP", "B", "SIM"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/fixtures/synth_factory.py" = ["E501"]
-"tests/test_phase1_fixtures.py" = ["E501"]

@@ -151,7 +151,9 @@ def test_controlled_suite_mathematical_guarantees(tmp_path: Path) -> None:
     b_orth = _load(suite.model_base, k_orth)
     da_orth = _load(suite.model_a, k_orth) - b_orth
     db_orth = _load(suite.model_b, k_orth) - b_orth
-    cos_orth = float(np.sum(da_orth * db_orth) / (np.linalg.norm(da_orth) * np.linalg.norm(db_orth)))
+    cos_orth = float(
+        np.sum(da_orth * db_orth) / (np.linalg.norm(da_orth) * np.linalg.norm(db_orth))
+    )
     assert abs(cos_orth) < 1e-5
 
     b_align = _load(suite.model_base, k_align)

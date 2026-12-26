@@ -125,11 +125,11 @@ Because **`Normalize`** is **`ON`** by default in TIES / DARE / DELLA / Breadcru
 </details>
 
 <details>
-<summary><b>Launcher says port <code>5173</code> or <code>8000</code> is already in use.</b></summary>
+<summary><b>Launcher says port <code>7870</code> or <code>7871</code> is unavailable or in use.</b></summary>
 
-Close the previous `run.bat` console window, or launch on custom ports:
+By default, `run.bat` automatically switches to the next available local port if `7870` or `7871` is busy or reserved by Windows. You can also close any previous `run.bat` console window or pick explicit ports:
 ```bat
-run.bat -BackendPort 8001 -FrontendPort 5174
+run.bat -FrontendPort 7872 -BackendPort 7873
 ```
 
 </details>

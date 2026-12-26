@@ -362,6 +362,8 @@ export interface HealthResponse {
   output_dir: string;
   temp_dir: string;
   data_dir: string;
+  default_device?: ComputeDevice;
+  default_threads?: number | null;
 }
 
 export interface ScanStatsResponse {

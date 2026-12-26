@@ -350,6 +350,8 @@ def test_api_health_architectures_methods_models_and_analysis(
         assert h_body["output_dir"] == str(settings.output_dir)
         assert h_body["temp_dir"] == str(settings.temp_dir)
         assert h_body["data_dir"] == str(settings.data_dir)
+        assert h_body["default_device"] == settings.default_device
+        assert h_body["default_threads"] == settings.default_threads
 
         # /api/architectures
         archs = client.get("/api/architectures")

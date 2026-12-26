@@ -1,19 +1,26 @@
+import { env } from "node:process";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
+
+const rawBackendTarget = env.MERGESTUDIO_BACKEND_URL?.trim();
+const backendTarget =
+  rawBackendTarget !== undefined && rawBackendTarget.length > 0
+    ? rawBackendTarget
+    : "http://127.0.0.1:7871";
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
     host: "127.0.0.1",
-    port: 5173,
+    port: 7870,
     proxy: {
       "/api": {
-        target: "http://127.0.0.1:8000",
+        target: backendTarget,
         changeOrigin: true,
       },
       "/ws": {
-        target: "http://127.0.0.1:8000",
+        target: backendTarget,
         ws: true,
         changeOrigin: true,
       },

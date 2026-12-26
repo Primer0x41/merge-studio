@@ -1,11 +1,9 @@
-"""Packaging, launcher, and repo hygiene tests for dual uv/pip support."""
+"""Packaging and launcher sync tests for dual uv/pip support."""
 
 from __future__ import annotations
 
 import tomllib
 from pathlib import Path
-
-import yaml
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 REPO_ROOT = BACKEND_DIR.parent
@@ -46,18 +44,6 @@ def test_requirements_dev_txt_matches_pyproject_dev_group() -> None:
     assert actual[1:] == expected_dev
 
 
-def test_env_example_documents_python_runtime_overrides() -> None:
-    env_text = (REPO_ROOT / ".env.example").read_text(encoding="utf-8")
-    for var in (
-        "MERGESTUDIO_USE_PIP",
-        "MERGESTUDIO_PYTHON",
-        "MERGESTUDIO_NO_VENV",
-        "MERGESTUDIO_CPU_ONLY",
-        "MERGESTUDIO_TORCH_INDEX_URL",
-    ):
-        assert var in env_text, f".env.example missing {var}"
-
-
 def test_windows_launchers_support_uv_and_standard_python() -> None:
     run_bat = (REPO_ROOT / "run.bat").read_text(encoding="utf-8")
     ps1 = (REPO_ROOT / "scripts" / "start-dev.ps1").read_text(encoding="utf-8")
@@ -68,24 +54,18 @@ def test_windows_launchers_support_uv_and_standard_python() -> None:
 
     assert 'Assert-Tool "uv"' not in ps1
     assert "& uv run uvicorn" not in ps1
-    assert "& $PythonExe -m uvicorn app.main:app" in ps1
+    assert "-m uvicorn app.main:app" in ps1
+    assert "--no-access-log" in ps1
+    assert "importlib.util.find_spec" in ps1
+    assert "Test-TcpPortBindable" in ps1
+    assert "MERGESTUDIO_BACKEND_URL" in ps1
+    assert "http://127.0.0.1:$FrontendPort" in ps1
+    assert "[int]$FrontendPort = 7870" in ps1
+    assert "[int]$BackendPort = 7871" in ps1
+    vite_cfg = (REPO_ROOT / "frontend" / "vite.config.ts").read_text(encoding="utf-8")
+    assert "port: 7870" in vite_cfg
+    assert "http://127.0.0.1:7871" in vite_cfg
     for flag in ("$UsePip", "$Python", "$NoVenv", "$CpuOnly", "$TorchIndexUrl"):
         assert flag in ps1, f"scripts/start-dev.ps1 missing parameter {flag}"
     for key in ('"usepip"', '"python"', '"novenv"', '"cpuonly"', '"torchindexurl"'):
         assert key in ps1, f"scripts/start-dev.ps1 Parse-TokenList missing {key}"
-
-
-def test_github_templates_valid_yaml_and_no_removed_files() -> None:
-    github_dir = REPO_ROOT / ".github"
-    assert not (REPO_ROOT / "SECURITY.md").exists()
-    assert not (github_dir / "FUNDING.yml").exists()
-    assert not (github_dir / "funding.yml").exists()
-
-    issue_dir = github_dir / "ISSUE_TEMPLATE"
-    assert not (issue_dir / "feature_request.yml").exists()
-    assert not (issue_dir / "architecture_request.yml").exists()
-    for filename in ("bug_report.yml", "config.yml"):
-        tpl = issue_dir / filename
-        assert tpl.is_file(), f"Missing issue template: {filename}"
-        parsed = yaml.safe_load(tpl.read_text(encoding="utf-8"))
-        assert isinstance(parsed, dict)

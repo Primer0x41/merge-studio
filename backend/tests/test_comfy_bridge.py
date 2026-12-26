@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import asyncio
 import json
 import os
 import socket
@@ -110,6 +111,12 @@ class _MockComfyServer:
             }
 
         ws = self.ws_clients.get(client_id)
+        if ws is None and client_id:
+            # Avoid race where POST /prompt arrives before _ws resumes from accept().
+            deadline = time.monotonic() + 2.0
+            while ws is None and time.monotonic() < deadline:
+                await asyncio.sleep(0.01)
+                ws = self.ws_clients.get(client_id)
         if ws is not None:
             if self.force_error:
                 await ws.send_json(
@@ -158,6 +165,7 @@ class _MockComfyServer:
             port=self.port,
             log_level="error",
             lifespan="off",
+            timeout_graceful_shutdown=1,
         )
         self._server = uvicorn.Server(config)
         self._thread = threading.Thread(target=self._server.run, daemon=True)
@@ -390,8 +398,10 @@ def test_settings_parses_single_root_json_array_from_start_dev_ps1(
     )
     proc = subprocess.run(
         ["powershell", "-NoProfile", "-Command", ps_cmd],
+        stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
+        timeout=30,
         check=True,
     )
     serialized = proc.stdout.strip()

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/banner.svg" alt="MergeStudio — Local Streaming AI Model Merger and Pre-Merge Analyzer" width="100%" />
+  <img src="docs/assets/banner.svg" alt="MergeStudio — Local Streaming AI Model Merger and Pre-Merge Analyzer" width="880" />
 </p>
 
 <p align="center">
@@ -80,6 +80,7 @@
 | **Anima 3.8B** (`Anima 3.8B`) | 52-Block Cosmos-Predict2 DiT | 52 | LLM Adapter, AdaLN, Patch/Time/Pos Embedders | External VAE |
 | **MOSS-Image 5B** (`MOSS 5B`) | 42-Block DiT | 42 | RoPE Buffers, Embedders &amp; Bundled VAE | Yes *(if bundled)* |
 
+> [!TIP]
 > **Smart Library Classification:** Point MergeStudio at a single root directory containing checkpoints, LoRAs, VAEs, text encoders, upscalers, and ControlNets. The library automatically separates them into **Ckpts**, **LoRAs**, and **Other**, tags **`V-Pred`** and fine-tune lineages (`Pony`, `Illustrious`, `NoobAI`, `Animagine`), and filters by architecture, precision (`BF16`/`FP16`/`FP8`), and folder.
 
 ---
@@ -108,7 +109,7 @@
    ```bat
    run.bat -ModelRoots "D:\Models\Checkpoints;D:\Models\LoRAs;D:\Models\VAE"
    ```
-   First launch installs backend dependencies (`uv sync` if `uv` is installed, or `python -m venv` + `pip` automatically if `uv` is absent) and frontend packages (`npm install`), then opens **`http://localhost:5173`**.
+   First launch installs backend dependencies (`uv sync` if `uv` is installed, or `python -m venv` + `pip` automatically if `uv` is absent) and frontend packages (`npm install`), then opens **`http://127.0.0.1:7870`**.
 
 <details>
 <summary><b>Click to expand: Common Launch Examples &amp; All Launcher Flags</b></summary>
@@ -126,7 +127,7 @@ run.bat -ModelRoots "D:\Models\SDXL;D:\Models\LoRAs;D:\Models\VAE" -OutputDir "D
 run.bat -ModelRoots "D:\Models" -ComfyUrl "http://127.0.0.1:8188"
 
 :: Custom UI port without auto-opening a browser tab
-run.bat -ModelRoots "D:\Models" -Port 5174 -NoBrowser
+run.bat -ModelRoots "D:\Models" -Port 7872 -NoBrowser
 
 :: Force standard Python venv + pip (even if uv is installed)
 run.bat -UsePip -ModelRoots "D:\Models\Checkpoints"
@@ -152,9 +153,9 @@ set "COMMANDLINE_ARGS=-ModelRoots "D:\Models\Checkpoints;D:\Models\LoRAs;D:\Mode
 | `-TempDir <path>` | Temporary staging folder (must stay outside OS Temp &amp; model roots) | `.\.runtime\tmp` |
 | `-DataDir <path>` | Local SQLite scan cache, job history, and preview cache | `.\.runtime\data` |
 | `-ComfyUrl <url>` | Optional ComfyUI server URL (e.g. `http://127.0.0.1:8188`) | Disabled |
-| `-Port <number>` | Shortcut for `-FrontendPort` | `5173` |
-| `-FrontendPort <number>` | Web UI port | `5173` |
-| `-BackendPort <number>` | API server port | `8000` |
+| `-Port <number>` | Shortcut for `-FrontendPort` | `7870` |
+| `-FrontendPort <number>` | Web UI port | `7870` |
+| `-BackendPort <number>` | API server port | `7871` |
 | `-NoBrowser` | Do not open a browser tab automatically on startup | Auto-open enabled |
 | `-UsePip` | Force standard Python `venv` + `pip` even when `uv` is installed | Auto (`uv` → `pip`) |
 | `-Python <path>` | Explicit Python 3.12+ executable (creates `backend\.venv`, or runs directly with `-NoVenv`) | Auto-detected |
@@ -188,6 +189,6 @@ set "COMMANDLINE_ARGS=-ModelRoots "D:\Models\Checkpoints;D:\Models\LoRAs;D:\Mode
 
 ## Contributing &amp; License
 
-- **Contributing:** Bug reports, new architecture YAML profiles, merge methods, and UI improvements are welcome — see **[CONTRIBUTING.md](CONTRIBUTING.md)**.
+- **Contributing:** New architecture YAML profiles, merge methods, documentation, and UI improvements are welcome — see **[CONTRIBUTING.md](CONTRIBUTING.md)**.
 - **Local-Only Safety:** MergeStudio binds to localhost (`127.0.0.1`), blocks legacy pickle files (`.ckpt`/`.pt`/`.pth`/`.bin`), and never writes inside your model roots.
 - **License:** Released under the **[MIT License](LICENSE)** © 2026 [Primer0x41](https://github.com/Primer0x41).

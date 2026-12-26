@@ -50,6 +50,7 @@ export default function App() {
   const setCompatibilityReport = useRecipeStore((s) => s.setCompatibilityReport);
   const setValidating = useRecipeStore((s) => s.setValidating);
   const setValidationError = useRecipeStore((s) => s.setValidationError);
+  const applyBackendComputeDefaults = useRecipeStore((s) => s.applyBackendComputeDefaults);
 
   const [viewportWidth, setViewportWidth] = useState<number>(getViewportWidth);
   const [libraryOpen, setLibraryOpen] = useState<boolean>(() => getViewportWidth() >= 1024);
@@ -82,6 +83,21 @@ export default function App() {
     void loadModels();
     void loadJobs();
   }, [loadModels, loadJobs]);
+
+  const backendDefaultDevice =
+    health.state === "online" ? health.health.default_device : undefined;
+  const backendDefaultThreads =
+    health.state === "online" ? health.health.default_threads : undefined;
+
+  useEffect(() => {
+    if (backendDefaultDevice === undefined && backendDefaultThreads === undefined) {
+      return;
+    }
+    applyBackendComputeDefaults({
+      device: backendDefaultDevice ?? "auto",
+      threads: backendDefaultThreads ?? null,
+    });
+  }, [backendDefaultDevice, backendDefaultThreads, applyBackendComputeDefaults]);
 
   useEffect(() => {
     if (activeView === "workbench" && inspectorTab === "node") {

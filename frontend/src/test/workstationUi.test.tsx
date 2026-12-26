@@ -631,6 +631,8 @@ describe("v13 regressions: slot persistence, action guards, polish, and soundFx"
               output_dir: "D:/MergeStudio/outputs",
               temp_dir: "D:/MergeStudio/.runtime/tmp",
               data_dir: "D:/MergeStudio/.runtime/data",
+              default_device: "cuda",
+              default_threads: null,
             },
           }}
           architectureName="Anima 2.9B"
@@ -704,5 +706,51 @@ describe("v13 regressions: slot persistence, action guards, polish, and soundFx"
       });
       resetSoundStateForTests(true);
     }
+  });
+
+  it("TopHeader defaults UI scale to 100% even on wide (>= 2100px) displays when unset", () => {
+    window.localStorage.removeItem("mergestudio_ui_scale");
+    const origInnerWidth = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", {
+      value: 2560,
+      configurable: true,
+      writable: true,
+    });
+    try {
+      render(
+        <Tooltip.Provider>
+          <TopHeader
+            architectures={[makeSampleArch()]}
+            onPreviewClick={() => undefined}
+            onNotice={() => undefined}
+          />
+        </Tooltip.Provider>,
+      );
+      expect(screen.getByTestId("ui-scale-select")).toHaveTextContent("100%");
+      expect(document.documentElement.style.fontSize).toBe("100%");
+    } finally {
+      Object.defineProperty(window, "innerWidth", {
+        value: origInnerWidth,
+        configurable: true,
+        writable: true,
+      });
+    }
+  });
+
+  it("recipeStore hydrates backend default device/threads, respects user edits, and preserves defaults on reset", () => {
+    const store = useRecipeStore.getState();
+    expect(store.recipe.compute.device).toBe("auto");
+
+    store.applyBackendComputeDefaults({ device: "cuda", threads: 8 });
+    expect(useRecipeStore.getState().recipe.compute).toEqual({ device: "cuda", threads: 8 });
+
+    // Manual user override must not be clobbered by subsequent health refreshes.
+    useRecipeStore.getState().setComputeConfig({ device: "cpu" });
+    useRecipeStore.getState().applyBackendComputeDefaults({ device: "cuda", threads: 8 });
+    expect(useRecipeStore.getState().recipe.compute).toEqual({ device: "cpu", threads: 8 });
+
+    // Resetting the workspace restores the backend-configured defaults.
+    useRecipeStore.getState().resetWorkspace();
+    expect(useRecipeStore.getState().recipe.compute).toEqual({ device: "cuda", threads: 8 });
   });
 });

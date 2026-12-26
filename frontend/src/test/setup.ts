@@ -74,3 +74,55 @@ if (typeof Element !== "undefined") {
     proto.scrollIntoView = () => undefined;
   }
 }
+
+function createMemoryStorage(): Storage {
+  const store = new Map<string, string>();
+  return {
+    get length(): number {
+      return store.size;
+    },
+    clear(): void {
+      store.clear();
+    },
+    getItem(key: string): string | null {
+      return store.get(key) ?? null;
+    },
+    key(index: number): string | null {
+      return Array.from(store.keys())[index] ?? null;
+    },
+    removeItem(key: string): void {
+      store.delete(key);
+    },
+    setItem(key: string, value: string): void {
+      store.set(key, value);
+    },
+  };
+}
+
+function hasUsableLocalStorage(): boolean {
+  try {
+    const probeKey = "__mergestudio_storage_probe__";
+    window.localStorage.setItem(probeKey, "1");
+    const ok = window.localStorage.getItem(probeKey) === "1";
+    window.localStorage.removeItem(probeKey);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+if (typeof window !== "undefined" && !hasUsableLocalStorage()) {
+  const memoryStorage = createMemoryStorage();
+  Object.defineProperty(window, "localStorage", {
+    value: memoryStorage,
+    configurable: true,
+    writable: true,
+  });
+  if (!Object.is(globalThis, window)) {
+    Object.defineProperty(globalThis, "localStorage", {
+      value: memoryStorage,
+      configurable: true,
+      writable: true,
+    });
+  }
+}

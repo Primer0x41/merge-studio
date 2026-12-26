@@ -12,7 +12,7 @@ cd /d "%~dp0"
 ::   set "COMMANDLINE_ARGS=-ModelRoots "D:\Models\Checkpoints""
 ::   set "COMMANDLINE_ARGS=-ModelRoots "D:\Models\A;D:\Models\B" -OutputDir "D:\Outputs""
 ::   set "COMMANDLINE_ARGS=-ModelRoots "D:\Models\Checkpoints" -ComfyUrl "http://127.0.0.1:8188""
-::   set "COMMANDLINE_ARGS=-ModelRoots "D:\Models\Checkpoints" -Port 5173 -NoBrowser"
+::   set "COMMANDLINE_ARGS=-ModelRoots "D:\Models\Checkpoints" -Port 7870 -NoBrowser"
 ::   set "COMMANDLINE_ARGS=-UsePip -ModelRoots "D:\Models\Checkpoints""
 ::   set "COMMANDLINE_ARGS=-Python "C:\Python312\python.exe" -NoVenv"
 ::

@@ -6,7 +6,7 @@ import asyncio
 import importlib.metadata
 import sqlite3
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import torch
 from fastapi import APIRouter, HTTPException, Request, status
@@ -39,6 +39,8 @@ class HealthResponse(BaseModel):
     output_dir: str
     temp_dir: str
     data_dir: str
+    default_device: Literal["auto", "cuda", "cpu"] = "auto"
+    default_threads: int | None = None
 
 
 class ScanStatsResponse(BaseModel):
@@ -137,6 +139,8 @@ async def get_health(request: Request) -> HealthResponse:
         output_dir=str(settings.output_dir),
         temp_dir=str(settings.temp_dir),
         data_dir=str(settings.data_dir),
+        default_device=settings.default_device,
+        default_threads=settings.default_threads,
     )
 
 

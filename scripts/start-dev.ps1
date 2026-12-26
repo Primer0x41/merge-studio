@@ -19,10 +19,10 @@ param(
     [int]$Port = 0,
 
     [Parameter(Mandatory = $false)]
-    [int]$BackendPort = 8000,
+    [int]$BackendPort = 7871,
 
     [Parameter(Mandatory = $false)]
-    [int]$FrontendPort = 5173,
+    [int]$FrontendPort = 7870,
 
     [Parameter(Mandatory = $false)]
     [switch]$NoBrowser,
@@ -75,9 +75,9 @@ Options:
   -DataDir <path>         Directory for local cache & job history (default: .\.runtime\data).
   -ComfyUrl <url>         Optional ComfyUI server URL for preview grids
                           (e.g. http://127.0.0.1:8188).
-  -Port <number>          Web UI port (shortcut for -FrontendPort, default: 5173).
-  -FrontendPort <number>  Web UI port (default: 5173).
-  -BackendPort <number>   API server port (default: 8000).
+  -Port <number>          Web UI port (shortcut for -FrontendPort, default: 7870).
+  -FrontendPort <number>  Web UI port (default: 7870).
+  -BackendPort <number>   API server port (default: 7871).
   -NoBrowser              Do not automatically open the browser when ready.
 
 Python Runtime Options:
@@ -108,7 +108,7 @@ Examples:
   run.bat -ModelRoots "D:\My Models\Checkpoints" -ComfyUrl "http://127.0.0.1:8188"
   run.bat -UsePip -ModelRoots "D:\Models\Checkpoints"
   run.bat -Python "C:\Python312\python.exe" -NoVenv -ModelRoots "D:\Models"
-  run.bat -UsePip -CpuOnly -Port 5174 -NoBrowser
+  run.bat -UsePip -CpuOnly -Port 7872 -NoBrowser
 "@ | Write-Host
 }
 
@@ -310,28 +310,35 @@ function Resolve-ProjectDir([string]$RawPath) {
     return $full.Replace('\', '/')
 }
 
+function Test-TcpPortOpen([string]$TargetHost, [int]$TargetPort, [int]$TimeoutMs = 50) {
+    $client = New-Object System.Net.Sockets.TcpClient
+    try {
+        $async = $client.BeginConnect($TargetHost, $TargetPort, $null, $null)
+        if ($async.AsyncWaitHandle.WaitOne($TimeoutMs, $false) -and $client.Connected) {
+            $client.EndConnect($async)
+            return $true
+        }
+        return $false
+    } catch {
+        return $false
+    } finally {
+        $client.Close()
+    }
+}
+
 function Wait-ForTcpPort([string]$TargetHost, [int]$TargetPort, [int]$TimeoutSeconds = 30) {
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
     while ((Get-Date) -lt $deadline) {
-        $client = New-Object System.Net.Sockets.TcpClient
-        try {
-            $async = $client.BeginConnect($TargetHost, $TargetPort, $null, $null)
-            if ($async.AsyncWaitHandle.WaitOne(250, $false) -and $client.Connected) {
-                $client.EndConnect($async)
-                return $true
-            }
-        } catch {
-            # Service not listening yet.
-        } finally {
-            $client.Close()
+        if (Test-TcpPortOpen -TargetHost $TargetHost -TargetPort $TargetPort -TimeoutMs 200) {
+            return $true
         }
-        Start-Sleep -Milliseconds 300
+        Start-Sleep -Milliseconds 250
     }
     return $false
 }
 
 function Test-BackendHealth([string]$TargetHost, [int]$TargetPort) {
-    if (-not (Wait-ForTcpPort -TargetHost $TargetHost -TargetPort $TargetPort -TimeoutSeconds 1)) {
+    if (-not (Test-TcpPortOpen -TargetHost $TargetHost -TargetPort $TargetPort -TimeoutMs 50)) {
         return $false
     }
     try {
@@ -340,6 +347,101 @@ function Test-BackendHealth([string]$TargetHost, [int]$TargetPort) {
     } catch {
         return $false
     }
+}
+
+function Test-TcpPortBindable([int]$Port) {
+    $listener = $null
+    try {
+        $listener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, $Port)
+        $listener.Server.ExclusiveAddressUse = $true
+        $listener.Start()
+        return @{ Available = $true; ErrorCode = 0; Message = "" }
+    } catch {
+        $ex = $_.Exception
+        while ($null -ne $ex -and -not ($ex -is [System.Net.Sockets.SocketException])) {
+            $ex = $ex.InnerException
+        }
+        $code = if ($ex -is [System.Net.Sockets.SocketException]) { [int]$ex.ErrorCode } else { -1 }
+        $msg = if ($null -ne $ex) { $ex.Message } else { $_.Exception.Message }
+        return @{ Available = $false; ErrorCode = $code; Message = $msg }
+    } finally {
+        if ($null -ne $listener) {
+            try { $listener.Stop() } catch {}
+        }
+    }
+}
+
+function Get-EphemeralBindablePort([int[]]$ExcludePorts = @()) {
+    for ($attempt = 0; $attempt -lt 10; $attempt++) {
+        $listener = $null
+        try {
+            $listener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, 0)
+            $listener.Server.ExclusiveAddressUse = $true
+            $listener.Start()
+            $assigned = ([System.Net.IPEndPoint]$listener.LocalEndpoint).Port
+            if ($ExcludePorts -notcontains $assigned) {
+                return $assigned
+            }
+        } catch {
+            # Retry another ephemeral port.
+        } finally {
+            if ($null -ne $listener) {
+                try { $listener.Stop() } catch {}
+            }
+        }
+    }
+    return 0
+}
+
+function Resolve-BindablePort(
+    [string]$ServiceLabel,
+    [int]$RequestedPort,
+    [bool]$ExplicitlySet,
+    [int[]]$CandidatePorts = @(),
+    [int[]]$ExcludePorts = @()
+) {
+    $inExcluded = ($ExcludePorts -contains $RequestedPort)
+    $probe = if ($inExcluded) {
+        @{ Available = $false; ErrorCode = 10048; Message = "Conflicts with another MergeStudio service port." }
+    } else {
+        Test-TcpPortBindable -Port $RequestedPort
+    }
+
+    if ($probe.Available) {
+        return $RequestedPort
+    }
+
+    $reason = switch ($probe.ErrorCode) {
+        10013 { "WinError 10013: blocked by Windows excluded port range (Hyper-V/WSL2/WinNAT) or exclusive socket lock" }
+        10048 { "WinError 10048: port is already in use by another process" }
+        default { "socket error $($probe.ErrorCode): $($probe.Message)" }
+    }
+
+    if ($ExplicitlySet) {
+        $hint = if ($probe.ErrorCode -eq 10013) {
+            "Check Windows reserved ports with 'netsh interface ipv4 show excludedportrange protocol=tcp', or launch with a different -$($ServiceLabel)Port."
+        } else {
+            "Stop the process using port $RequestedPort or launch with a different -$($ServiceLabel)Port."
+        }
+        throw "$ServiceLabel port $RequestedPort cannot be bound ($reason). $hint"
+    }
+
+    foreach ($cand in $CandidatePorts) {
+        if ($cand -eq $RequestedPort -or ($ExcludePorts -contains $cand)) { continue }
+        $candProbe = Test-TcpPortBindable -Port $cand
+        if ($candProbe.Available) {
+            Write-Host "[launcher] Default $ServiceLabel port $RequestedPort is unavailable ($reason). Switching $ServiceLabel to port $cand." -ForegroundColor Yellow
+            return $cand
+        }
+    }
+
+    $ephemeral = Get-EphemeralBindablePort -ExcludePorts $ExcludePorts
+    if ($ephemeral -gt 0) {
+        Write-Host "[launcher] Default $ServiceLabel port $RequestedPort is unavailable ($reason). Switching $ServiceLabel to port $ephemeral." -ForegroundColor Yellow
+        return $ephemeral
+    }
+
+    throw "Could not find any bindable local port for $ServiceLabel (requested $RequestedPort failed with $reason)."
 }
 
 function Assert-Tool([string]$CommandName, [string]$InstallHint) {
@@ -488,7 +590,9 @@ function Test-BackendImports([string]$PythonExe) {
     $prevEap = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
     try {
-        $checkCode = "import fastapi, uvicorn, pydantic, pydantic_settings, yaml, safetensors, torch, numpy, scipy, sd_mecha, tqdm, httpx, websockets, psutil"
+        # Use importlib.util.find_spec instead of importing torch/scipy/sd_mecha
+        # so repeated launches avoid paying the heavy CUDA DLL load twice.
+        $checkCode = "import importlib.util, sys; mods = ('fastapi', 'uvicorn', 'pydantic', 'pydantic_settings', 'yaml', 'safetensors', 'torch', 'numpy', 'scipy', 'sd_mecha', 'tqdm', 'httpx', 'websockets', 'psutil'); sys.exit(0 if all(importlib.util.find_spec(m) is not None for m in mods) else 1)"
         & $PythonExe -c $checkCode 2>$null | Out-Null
         return ($LASTEXITCODE -eq 0)
     } catch {
@@ -649,12 +753,21 @@ if ($Port -gt 0 -and -not $PSBoundParameters.ContainsKey("FrontendPort") -and -n
     $FrontendPort = $Port
 }
 
+$backendPortExplicit = $PSBoundParameters.ContainsKey("BackendPort") -or $mergedArgs.ContainsKey("BackendPort")
+$frontendPortExplicit = $PSBoundParameters.ContainsKey("FrontendPort") -or $mergedArgs.ContainsKey("FrontendPort") -or $PSBoundParameters.ContainsKey("Port") -or $mergedArgs.ContainsKey("Port")
+
 if ($FrontendPort -lt 1 -or $FrontendPort -gt 65535) {
     throw "Invalid frontend port: $FrontendPort (must be between 1 and 65535)"
 }
 if ($BackendPort -lt 1 -or $BackendPort -gt 65535) {
     throw "Invalid backend port: $BackendPort (must be between 1 and 65535)"
 }
+
+$backendCandidates = @(7872..7920) + @(17871..17920) + @(27871..27920)
+$BackendPort = Resolve-BindablePort -ServiceLabel "Backend" -RequestedPort $BackendPort -ExplicitlySet $backendPortExplicit -CandidatePorts $backendCandidates
+
+$frontendCandidates = @(7872..7920) + @(17870..17920) + @(27870..27920)
+$FrontendPort = Resolve-BindablePort -ServiceLabel "Frontend" -RequestedPort $FrontendPort -ExplicitlySet $frontendPortExplicit -CandidatePorts $frontendCandidates -ExcludePorts @($BackendPort)
 
 # Load repo-root .env as fallback values below CLI / COMMANDLINE_ARGS.
 $dotEnv = Read-DotEnv $EnvFilePath
@@ -910,7 +1023,7 @@ if (-not [string]::IsNullOrWhiteSpace($defaultThreads)) {
     $env:MERGESTUDIO_DEFAULT_THREADS = $defaultThreads
 }
 
-$frontendUrl = "http://localhost:$FrontendPort"
+$frontendUrl = "http://127.0.0.1:$FrontendPort"
 
 Write-Host "MergeStudio Launcher" -ForegroundColor Cyan
 Write-Host "  Runtime     : $runtimeModeLabel -> $backendPythonExe" -ForegroundColor DarkGray
@@ -930,114 +1043,194 @@ if ($normalized.Count -eq 0) {
 }
 Write-Host "Press Ctrl+C to stop both services.`n" -ForegroundColor DarkGray
 
-$backendScript = {
-    param($WorkDir, $PythonExe, $Port, $RootsJson, $OutDir, $TmpDir, $DatDir, $Comfy, $Device, $Threads)
-    $ErrorActionPreference = "Continue"
-    $env:MERGESTUDIO_MODEL_ROOTS = $RootsJson
-    $env:MERGESTUDIO_OUTPUT_DIR = $OutDir
-    $env:MERGESTUDIO_TEMP_DIR = $TmpDir
-    $env:MERGESTUDIO_DATA_DIR = $DatDir
-    if (-not [string]::IsNullOrWhiteSpace($Comfy)) {
-        $env:MERGESTUDIO_COMFYUI_URL = $Comfy
-    }
-    if (-not [string]::IsNullOrWhiteSpace($Device)) {
-        $env:MERGESTUDIO_DEFAULT_DEVICE = $Device
-    }
-    if (-not [string]::IsNullOrWhiteSpace($Threads)) {
-        $env:MERGESTUDIO_DEFAULT_THREADS = $Threads
-    }
-    Set-Location -LiteralPath $WorkDir
-    & $PythonExe -m uvicorn app.main:app --host 127.0.0.1 --port $Port 2>&1 | ForEach-Object { "[backend] $_" }
-}
+function Start-ManagedProcess {
+    param(
+        [string]$FileName,
+        [string]$Arguments,
+        [string]$WorkingDirectory,
+        [hashtable]$EnvOverrides = @{}
+    )
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $FileName
+    $psi.Arguments = $Arguments
+    $psi.WorkingDirectory = $WorkingDirectory
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+    $psi.StandardErrorEncoding = [System.Text.Encoding]::UTF8
 
-$frontendScript = {
-    param($WorkDir, $Port)
-    $ErrorActionPreference = "Continue"
-    Set-Location -LiteralPath $WorkDir
-    & npm.cmd run dev -- --port $Port 2>&1 | ForEach-Object { "[frontend] $_" }
-}
-
-$backendJob = Start-Job -Name "mergestudio-backend" -ScriptBlock $backendScript -ArgumentList @(
-    $BackendDir, $backendPythonExe, $BackendPort, $modelRootsJson, $resolvedOutput, $resolvedTemp, $resolvedData, $trimmedComfy, $defaultDevice, $defaultThreads
-)
-$frontendJob = Start-Job -Name "mergestudio-frontend" -ScriptBlock $frontendScript -ArgumentList @(
-    $FrontendDir, $FrontendPort
-)
-
-function Flush-JobOutput($Job) {
-    if ($null -eq $Job) { return }
-    $items = Receive-Job -Job $Job -Keep:$false 2>&1
-    foreach ($item in $items) {
-        if ($item -is [System.Management.Automation.ErrorRecord]) {
-            Write-Host $item.ToString() -ForegroundColor Red
-            if ($item.Exception -and $item.Exception.Message) {
-                Write-Host $item.Exception.Message -ForegroundColor DarkRed
+    foreach ($key in $EnvOverrides.Keys) {
+        $val = $EnvOverrides[$key]
+        if ($null -eq $val) {
+            if ($psi.EnvironmentVariables.ContainsKey($key)) {
+                $psi.EnvironmentVariables.Remove($key)
             }
         } else {
-            Write-Host $item
+            $psi.EnvironmentVariables[$key] = [string]$val
         }
     }
+
+    $proc = New-Object System.Diagnostics.Process
+    $proc.StartInfo = $psi
+    if (-not $proc.Start()) {
+        throw "Failed to launch process: $FileName $Arguments"
+    }
+
+    return @{
+        Process = $proc
+        OutTask = $proc.StandardOutput.ReadLineAsync()
+        ErrTask = $proc.StandardError.ReadLineAsync()
+    }
 }
+
+function Flush-ProcessOutput($Handle, [string]$Tag) {
+    if ($null -eq $Handle) { return }
+    while ($null -ne $Handle.OutTask -and $Handle.OutTask.IsCompleted) {
+        if ($Handle.OutTask.IsFaulted -or $Handle.OutTask.IsCanceled) {
+            $Handle.OutTask = $null
+            break
+        }
+        $line = $Handle.OutTask.Result
+        if ($null -eq $line) {
+            $Handle.OutTask = $null
+            break
+        }
+        Write-Host "[$Tag] $line"
+        $Handle.OutTask = $Handle.Process.StandardOutput.ReadLineAsync()
+    }
+    while ($null -ne $Handle.ErrTask -and $Handle.ErrTask.IsCompleted) {
+        if ($Handle.ErrTask.IsFaulted -or $Handle.ErrTask.IsCanceled) {
+            $Handle.ErrTask = $null
+            break
+        }
+        $line = $Handle.ErrTask.Result
+        if ($null -eq $line) {
+            $Handle.ErrTask = $null
+            break
+        }
+        Write-Host "[$Tag] $line"
+        $Handle.ErrTask = $Handle.Process.StandardError.ReadLineAsync()
+    }
+}
+
+function Stop-ManagedProcess($Handle, [string]$Tag) {
+    if ($null -eq $Handle -or $null -eq $Handle.Process) { return }
+    Flush-ProcessOutput $Handle $Tag
+    try {
+        if (-not $Handle.Process.HasExited) {
+            # Kill the full child process tree (e.g. cmd.exe -> npm -> node.exe, python.exe)
+            # so ports are never left orphaned after Ctrl+C or launcher exit.
+            & taskkill.exe /PID $Handle.Process.Id /T /F 2>$null | Out-Null
+            try { [void]$Handle.Process.WaitForExit(2000) } catch {}
+        }
+    } catch {
+        try { $Handle.Process.Kill() } catch {}
+    } finally {
+        Flush-ProcessOutput $Handle $Tag
+        try { $Handle.Process.Dispose() } catch {}
+    }
+}
+
+$backendUrl = "http://127.0.0.1:$BackendPort"
+$backendEnv = @{
+    "MERGESTUDIO_MODEL_ROOTS" = $modelRootsJson
+    "MERGESTUDIO_OUTPUT_DIR"  = $resolvedOutput
+    "MERGESTUDIO_TEMP_DIR"    = $resolvedTemp
+    "MERGESTUDIO_DATA_DIR"    = $resolvedData
+    "MERGESTUDIO_COMFYUI_URL" = $(if (-not [string]::IsNullOrWhiteSpace($trimmedComfy)) { $trimmedComfy } else { $null })
+    "PYTHONUNBUFFERED"        = "1"
+    "PYTHONUTF8"              = "1"
+}
+if (-not [string]::IsNullOrWhiteSpace($defaultDevice)) {
+    $backendEnv["MERGESTUDIO_DEFAULT_DEVICE"] = $defaultDevice
+}
+if (-not [string]::IsNullOrWhiteSpace($defaultThreads)) {
+    $backendEnv["MERGESTUDIO_DEFAULT_THREADS"] = $defaultThreads
+}
+
+$frontendEnv = @{
+    "MERGESTUDIO_BACKEND_URL" = $backendUrl
+}
+
+$comSpec = if (-not [string]::IsNullOrWhiteSpace($env:ComSpec)) { $env:ComSpec } else { "cmd.exe" }
+$backendProc = $null
+$frontendProc = $null
 
 $browserOpened = $NoBrowser.IsPresent
 $frontendReady = $false
 $backendReady = $false
+$coldStartNoticeShown = $false
+$startupTimeoutSeconds = 120
 $startTime = Get-Date
+$lastProbeTime = [datetime]::MinValue
 $exitCode = 0
 
 try {
-    while ($true) {
-        Flush-JobOutput $backendJob
-        Flush-JobOutput $frontendJob
+    $backendProc = Start-ManagedProcess `
+        -FileName $backendPythonExe `
+        -Arguments "-u -m uvicorn app.main:app --host 127.0.0.1 --port $BackendPort --no-access-log" `
+        -WorkingDirectory $BackendDir `
+        -EnvOverrides $backendEnv
 
-        if (-not $browserOpened) {
+    $frontendProc = Start-ManagedProcess `
+        -FileName $comSpec `
+        -Arguments "/d /s /c `"npm.cmd run dev -- --port $FrontendPort --strictPort`"" `
+        -WorkingDirectory $FrontendDir `
+        -EnvOverrides $frontendEnv
+
+    while ($true) {
+        Flush-ProcessOutput $backendProc "backend"
+        Flush-ProcessOutput $frontendProc "frontend"
+
+        $now = Get-Date
+        if (-not $browserOpened -and (($now - $lastProbeTime).TotalMilliseconds -ge 500)) {
+            $lastProbeTime = $now
             if (-not $frontendReady) {
-                $frontendReady = Wait-ForTcpPort -TargetHost "127.0.0.1" -TargetPort $FrontendPort -TimeoutSeconds 1
+                $frontendReady = Test-TcpPortOpen -TargetHost "127.0.0.1" -TargetPort $FrontendPort -TimeoutMs 50
             }
             if (-not $backendReady) {
                 $backendReady = Test-BackendHealth -TargetHost "127.0.0.1" -TargetPort $BackendPort
             }
 
+            $elapsedSec = ($now - $startTime).TotalSeconds
             if ($frontendReady -and $backendReady) {
                 Write-Host "[launcher] Backend and frontend are ready. Opening $frontendUrl in your default browser..." -ForegroundColor Green
                 Start-Process $frontendUrl
                 $browserOpened = $true
-            } elseif (((Get-Date) - $startTime).TotalSeconds -ge 45) {
+            } elseif (-not $coldStartNoticeShown -and -not $backendReady -and $elapsedSec -ge 20) {
+                Write-Host "[launcher] Still waiting for backend startup (cold PyTorch/sd-mecha import can take 20-60s)..." -ForegroundColor DarkGray
+                $coldStartNoticeShown = $true
+            } elseif ($elapsedSec -ge $startupTimeoutSeconds) {
                 $waitingOn = @()
-                if (-not $backendReady) { $waitingOn += "backend (http://127.0.0.1:$BackendPort/api/health)" }
+                if (-not $backendReady) { $waitingOn += "backend ($backendUrl/api/health)" }
                 if (-not $frontendReady) { $waitingOn += "frontend (port $FrontendPort)" }
-                Write-Host "[launcher] Timed out after 45s waiting for $($waitingOn -join ' and '). Open $frontendUrl manually once ready." -ForegroundColor Yellow
+                Write-Host "[launcher] Timed out after ${startupTimeoutSeconds}s waiting for $($waitingOn -join ' and '). Open $frontendUrl manually once ready." -ForegroundColor Yellow
                 $browserOpened = $true
             }
         }
 
-        if ($backendJob.State -in @("Failed", "Stopped", "Completed")) {
-            Write-Host "[backend] Exited with state: $($backendJob.State)" -ForegroundColor Yellow
-            if ($backendJob.ChildJobs.Count -gt 0 -and $backendJob.ChildJobs[0].JobStateInfo.Reason) {
-                Write-Host "[backend] Reason: $($backendJob.ChildJobs[0].JobStateInfo.Reason)" -ForegroundColor Red
-            }
-            $exitCode = 1
+        if ($backendProc.Process.HasExited) {
+            Start-Sleep -Milliseconds 150
+            Flush-ProcessOutput $backendProc "backend"
+            Write-Host "[backend] Exited with code: $($backendProc.Process.ExitCode)" -ForegroundColor Yellow
+            $exitCode = if ($backendProc.Process.ExitCode -ne 0) { $backendProc.Process.ExitCode } else { 1 }
             break
         }
-        if ($frontendJob.State -in @("Failed", "Stopped", "Completed")) {
-            Write-Host "[frontend] Exited with state: $($frontendJob.State)" -ForegroundColor Yellow
-            if ($frontendJob.ChildJobs.Count -gt 0 -and $frontendJob.ChildJobs[0].JobStateInfo.Reason) {
-                Write-Host "[frontend] Reason: $($frontendJob.ChildJobs[0].JobStateInfo.Reason)" -ForegroundColor Red
-            }
-            $exitCode = 1
+        if ($frontendProc.Process.HasExited) {
+            Start-Sleep -Milliseconds 150
+            Flush-ProcessOutput $frontendProc "frontend"
+            Write-Host "[frontend] Exited with code: $($frontendProc.Process.ExitCode)" -ForegroundColor Yellow
+            $exitCode = if ($frontendProc.Process.ExitCode -ne 0) { $frontendProc.Process.ExitCode } else { 1 }
             break
         }
-        Start-Sleep -Milliseconds 250
+        Start-Sleep -Milliseconds 100
     }
 } finally {
     Write-Host "`nStopping MergeStudio services..." -ForegroundColor Cyan
-    foreach ($job in @($backendJob, $frontendJob)) {
-        if ($null -ne $job) {
-            Flush-JobOutput $job
-            Stop-Job -Job $job -ErrorAction SilentlyContinue
-            Remove-Job -Job $job -Force -ErrorAction SilentlyContinue
-        }
-    }
+    Stop-ManagedProcess $backendProc "backend"
+    Stop-ManagedProcess $frontendProc "frontend"
 }
 
 if ($exitCode -ne 0) {

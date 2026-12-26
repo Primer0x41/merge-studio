@@ -63,7 +63,7 @@ function readInitialUiScale(): number {
   } catch {
     // Ignore storage access failures.
   }
-  return window.innerWidth >= 2100 ? 115 : 100;
+  return 100;
 }
 
 function triggerDownload(filename: string, content: string, mimeType: string): void {
