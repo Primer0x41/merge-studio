@@ -56,6 +56,8 @@ def test_windows_launchers_support_uv_and_standard_python() -> None:
     assert "& uv run uvicorn" not in ps1
     assert "-m uvicorn app.main:app" in ps1
     assert "--no-access-log" in ps1
+    assert "JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE" in ps1
+    assert "New-KillOnCloseJobObject" in ps1
     assert "importlib.util.find_spec" in ps1
     assert "Test-TcpPortBindable" in ps1
     assert "MERGESTUDIO_BACKEND_URL" in ps1

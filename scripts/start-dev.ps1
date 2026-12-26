@@ -1041,14 +1041,141 @@ Write-Host "  Frontend    : $frontendUrl" -ForegroundColor Green
 if ($normalized.Count -eq 0) {
     Write-Host "  Note        : No model folders configured yet. Pass -ModelRoots or edit .env." -ForegroundColor Yellow
 }
-Write-Host "Press Ctrl+C to stop both services.`n" -ForegroundColor DarkGray
+Write-Host "Press Ctrl+C or close this window to stop both services.`n" -ForegroundColor DarkGray
+
+function New-KillOnCloseJobObject {
+    # Bind spawned backend/frontend process trees to a Windows Job Object with
+    # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE so closing the console via the X button
+    # (which bypasses PowerShell's finally block) immediately terminates python.exe
+    # and node.exe via the OS kernel without leaving orphaned processes or .venv locks.
+    try {
+        if (-not ("MergeStudio.ProcessJobObject" -as [type])) {
+            Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+
+namespace MergeStudio
+{
+    public sealed class ProcessJobObject : IDisposable
+    {
+        private const int JobObjectExtendedLimitInformation = 9;
+        private const uint JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000;
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct JOBOBJECT_BASIC_LIMIT_INFORMATION
+        {
+            public long PerProcessUserTimeLimit;
+            public long PerJobUserTimeLimit;
+            public uint LimitFlags;
+            public UIntPtr MinimumWorkingSetSize;
+            public UIntPtr MaximumWorkingSetSize;
+            public uint ActiveProcessLimit;
+            public UIntPtr Affinity;
+            public uint PriorityClass;
+            public uint SchedulingClass;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct IO_COUNTERS
+        {
+            public ulong ReadOperationCount;
+            public ulong WriteOperationCount;
+            public ulong OtherOperationCount;
+            public ulong ReadTransferCount;
+            public ulong WriteTransferCount;
+            public ulong OtherTransferCount;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+        {
+            public JOBOBJECT_BASIC_LIMIT_INFORMATION BasicLimitInformation;
+            public IO_COUNTERS IoInfo;
+            public UIntPtr ProcessMemoryLimit;
+            public UIntPtr JobMemoryLimit;
+            public UIntPtr PeakProcessMemoryUsed;
+            public UIntPtr PeakJobMemoryUsed;
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern IntPtr CreateJobObjectW(IntPtr lpJobAttributes, string lpName);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool SetInformationJobObject(
+            IntPtr hJob,
+            int infoClass,
+            ref JOBOBJECT_EXTENDED_LIMIT_INFORMATION lpJobObjectInfo,
+            uint cbJobObjectInfoLength);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool AssignProcessToJobObject(IntPtr hJob, IntPtr hProcess);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool CloseHandle(IntPtr hObject);
+
+        private IntPtr _handle;
+
+        public ProcessJobObject()
+        {
+            _handle = CreateJobObjectW(IntPtr.Zero, null);
+            if (_handle == IntPtr.Zero)
+            {
+                throw new InvalidOperationException(
+                    "CreateJobObjectW failed (Win32 error " + Marshal.GetLastWin32Error() + ").");
+            }
+
+            var info = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
+            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+
+            uint length = (uint)Marshal.SizeOf(typeof(JOBOBJECT_EXTENDED_LIMIT_INFORMATION));
+            if (!SetInformationJobObject(_handle, JobObjectExtendedLimitInformation, ref info, length))
+            {
+                int err = Marshal.GetLastWin32Error();
+                CloseHandle(_handle);
+                _handle = IntPtr.Zero;
+                throw new InvalidOperationException(
+                    "SetInformationJobObject failed (Win32 error " + err + ").");
+            }
+        }
+
+        public bool Assign(IntPtr processHandle)
+        {
+            if (_handle == IntPtr.Zero || processHandle == IntPtr.Zero)
+            {
+                return false;
+            }
+            return AssignProcessToJobObject(_handle, processHandle);
+        }
+
+        public void Dispose()
+        {
+            if (_handle != IntPtr.Zero)
+            {
+                CloseHandle(_handle);
+                _handle = IntPtr.Zero;
+            }
+        }
+    }
+}
+"@
+        }
+        return New-Object MergeStudio.ProcessJobObject
+    } catch {
+        Write-Host "[launcher] Warning: Could not initialize Windows Job Object ($($_.Exception.Message)). Use Ctrl+C to stop services cleanly." -ForegroundColor Yellow
+        return $null
+    }
+}
 
 function Start-ManagedProcess {
     param(
         [string]$FileName,
         [string]$Arguments,
         [string]$WorkingDirectory,
-        [hashtable]$EnvOverrides = @{}
+        [hashtable]$EnvOverrides = @{},
+        $JobObject = $null
     )
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = $FileName
@@ -1076,6 +1203,14 @@ function Start-ManagedProcess {
     $proc.StartInfo = $psi
     if (-not $proc.Start()) {
         throw "Failed to launch process: $FileName $Arguments"
+    }
+
+    if ($null -ne $JobObject) {
+        try {
+            if (-not $proc.HasExited) {
+                [void]$JobObject.Assign($proc.Handle)
+            }
+        } catch {}
     }
 
     return @{
@@ -1155,6 +1290,7 @@ $frontendEnv = @{
 }
 
 $comSpec = if (-not [string]::IsNullOrWhiteSpace($env:ComSpec)) { $env:ComSpec } else { "cmd.exe" }
+$serviceJob = New-KillOnCloseJobObject
 $backendProc = $null
 $frontendProc = $null
 
@@ -1172,13 +1308,15 @@ try {
         -FileName $backendPythonExe `
         -Arguments "-u -m uvicorn app.main:app --host 127.0.0.1 --port $BackendPort --no-access-log" `
         -WorkingDirectory $BackendDir `
-        -EnvOverrides $backendEnv
+        -EnvOverrides $backendEnv `
+        -JobObject $serviceJob
 
     $frontendProc = Start-ManagedProcess `
         -FileName $comSpec `
         -Arguments "/d /s /c `"npm.cmd run dev -- --port $FrontendPort --strictPort`"" `
         -WorkingDirectory $FrontendDir `
-        -EnvOverrides $frontendEnv
+        -EnvOverrides $frontendEnv `
+        -JobObject $serviceJob
 
     while ($true) {
         Flush-ProcessOutput $backendProc "backend"
@@ -1231,6 +1369,9 @@ try {
     Write-Host "`nStopping MergeStudio services..." -ForegroundColor Cyan
     Stop-ManagedProcess $backendProc "backend"
     Stop-ManagedProcess $frontendProc "frontend"
+    if ($null -ne $serviceJob) {
+        try { $serviceJob.Dispose() } catch {}
+    }
 }
 
 if ($exitCode -ne 0) {
