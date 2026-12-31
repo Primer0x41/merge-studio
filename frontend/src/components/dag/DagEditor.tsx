@@ -16,6 +16,7 @@ import { GitMerge, LayoutGrid, Plus, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ArchProfile, MethodSpec, ModelInspectionResult, RecipeNode } from "../../api/types.ts";
 import { useDismissable } from "../../hooks/useDismissable.ts";
+import { validateDagConnection } from "../../lib/dagGraph.ts";
 import { hasDraggedModel, readDraggedModel } from "../../lib/dragDrop.ts";
 import { playSound } from "../../lib/soundFx.ts";
 import { useCatalogStore } from "../../store/catalogStore.ts";
@@ -60,9 +61,9 @@ function DagEditorCanvas({ activeArch, methods, onNodeSelect }: DagEditorProps) 
   const recipe = useRecipeStore((s) => s.recipe);
   const selectedNodeId = useRecipeStore((s) => s.selectedNodeId);
   const workspaceEpoch = useRecipeStore((s) => s.workspaceEpoch);
-  const updateNodePosition = useRecipeStore((s) => s.updateNodePosition);
+  const updateNodePositions = useRecipeStore((s) => s.updateNodePositions);
   const connectNodes = useRecipeStore((s) => s.connectNodes);
-  const disconnectEdge = useRecipeStore((s) => s.disconnectEdge);
+  const removeNodesAndEdges = useRecipeStore((s) => s.removeNodesAndEdges);
   const addDagMergeNode = useRecipeStore((s) => s.addDagMergeNode);
   const addDagModelNode = useRecipeStore((s) => s.addDagModelNode);
   const setOutputNodeId = useRecipeStore((s) => s.setOutputNodeId);
@@ -197,6 +198,7 @@ function DagEditorCanvas({ activeArch, methods, onNodeSelect }: DagEditorProps) 
           type: "mergeNode" as const,
           position,
           selected: isSelected,
+          deletable: node.id !== recipe.output_node_id,
           data: {
             nodeId: node.id,
             method: node.method,
@@ -249,7 +251,7 @@ function DagEditorCanvas({ activeArch, methods, onNodeSelect }: DagEditorProps) 
                 ? "#eccfd5"
                 : "#5ef6ff";
         edges.push({
-          id: `${sourceId}->${node.id}`,
+          id: `${sourceId}->${node.id}:${String(validIdx)}`,
           source: sourceId,
           target: node.id,
           targetHandle: `in-${String(validIdx)}`,
@@ -264,32 +266,87 @@ function DagEditorCanvas({ activeArch, methods, onNodeSelect }: DagEditorProps) 
 
   const handleNodesChange = useCallback(
     (changes: NodeChange<StudioFlowNode>[]) => {
-      setRfNodes((prev) => applyNodeChanges(changes, prev));
-      for (const change of changes) {
-        if (change.type === "select" && change.selected) {
-          setSelectedNodeId(change.id);
-        } else if (change.type === "remove") {
-          removeNode(change.id);
+      const safeChanges = changes.filter(
+        (change) => !(change.type === "remove" && change.id === recipe.output_node_id),
+      );
+      setRfNodes((prev) => applyNodeChanges(safeChanges, prev));
+
+      let selectedId: string | null | undefined = undefined;
+      for (const change of safeChanges) {
+        if (change.type === "select") {
+          if (change.selected) {
+            selectedId = change.id;
+          } else if (selectedId === undefined && change.id === selectedNodeId) {
+            selectedId = null;
+          }
         }
       }
+      if (selectedId !== undefined) {
+        setSelectedNodeId(selectedId);
+      }
     },
-    [setSelectedNodeId, removeNode],
+    [recipe.output_node_id, selectedNodeId, setSelectedNodeId],
   );
 
   const handleNodeDragStop = useCallback(
-    (_evt: unknown, node: StudioFlowNode) => {
-      updateNodePosition(node.id, node.position.x, node.position.y);
+    (_evt: unknown, node: StudioFlowNode, draggedNodes: StudioFlowNode[]) => {
+      const moved = draggedNodes.length > 0 ? draggedNodes : [node];
+      updateNodePositions(
+        moved.map((item) => ({
+          id: item.id,
+          x: item.position.x,
+          y: item.position.y,
+        })),
+      );
     },
-    [updateNodePosition],
+    [updateNodePositions],
+  );
+
+  const handleIsValidConnection = useCallback(
+    (connection: Connection | Edge): boolean => {
+      if (!connection.source || !connection.target) return false;
+      const check = validateDagConnection(
+        connection.source,
+        connection.target,
+        connection.targetHandle,
+        recipe.nodes,
+        methods,
+      );
+      return check.valid;
+    },
+    [recipe.nodes, methods],
   );
 
   const handleConnect = useCallback(
     (connection: Connection) => {
       if (connection.source && connection.target) {
-        connectNodes(connection.source, connection.target);
+        const ok = connectNodes(
+          connection.source,
+          connection.target,
+          connection.targetHandle,
+          methods,
+        );
+        if (ok) {
+          playSound("slotAssign");
+        } else {
+          playSound("error");
+        }
       }
     },
-    [connectNodes],
+    [connectNodes, methods],
+  );
+
+  const handleDelete = useCallback(
+    (deleted: { nodes: StudioFlowNode[]; edges: Edge[] }) => {
+      const nodeIds = deleted.nodes
+        .map((n) => n.id)
+        .filter((id) => id !== recipe.output_node_id);
+      const edges = deleted.edges.map((e) => ({ source: e.source, target: e.target }));
+      if (nodeIds.length > 0 || edges.length > 0) {
+        removeNodesAndEdges(nodeIds, edges);
+      }
+    },
+    [recipe.output_node_id, removeNodesAndEdges],
   );
 
   const spawnModelInViewport = useCallback(
@@ -523,17 +580,17 @@ function DagEditorCanvas({ activeArch, methods, onNodeSelect }: DagEditorProps) 
         fitView
         fitViewOptions={{ padding: 0.28 }}
         onNodesChange={handleNodesChange}
+        isValidConnection={handleIsValidConnection}
         onConnect={handleConnect}
         onNodeClick={(_evt, node) => {
           setSelectedNodeId(node.id);
           onNodeSelect?.(node.id);
         }}
-        onNodeDragStop={handleNodeDragStop}
-        onEdgesDelete={(edges) => {
-          for (const edge of edges) {
-            disconnectEdge(edge.source, edge.target);
-          }
+        onPaneClick={() => {
+          setSelectedNodeId(null);
         }}
+        onNodeDragStop={handleNodeDragStop}
+        onDelete={handleDelete}
       >
         <Background
           variant={BackgroundVariant.Lines}

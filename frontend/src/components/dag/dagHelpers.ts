@@ -173,10 +173,19 @@ export function getWiredModelRoleInfo(
     };
   }
 
+  const supportsWeight = (methodId: string): boolean => {
+    const spec = methods.find((m) => m.id === methodId);
+    return spec?.supports_per_model_weights ?? WEIGHT_METHODS.has(methodId);
+  };
+  const supportsDensity = (methodId: string): boolean => {
+    const spec = methods.find((m) => m.id === methodId);
+    return spec?.supports_per_model_density ?? DENSITY_METHODS.has(methodId);
+  };
+
   const primaryUsage = usages.find((u) => !u.isBase) ?? usages[0];
-  const showWeight = usages.some((u) => !u.isBase && WEIGHT_METHODS.has(u.methodId));
-  const showDensity = usages.some((u) => !u.isBase && DENSITY_METHODS.has(u.methodId));
-  const densityUsage = usages.find((u) => !u.isBase && DENSITY_METHODS.has(u.methodId));
+  const showWeight = usages.some((u) => !u.isBase && supportsWeight(u.methodId));
+  const showDensity = usages.some((u) => !u.isBase && supportsDensity(u.methodId));
+  const densityUsage = usages.find((u) => !u.isBase && supportsDensity(u.methodId));
   const defaultDensity = densityUsage?.defaultDensity ?? primaryUsage?.defaultDensity ?? 0.5;
 
   const rawRole = primaryUsage?.role ?? "Checkpoint";

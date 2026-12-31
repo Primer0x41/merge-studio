@@ -217,6 +217,42 @@ def _build_anima_block_group_index(
     return out
 
 
+def _infer_anima_adapter_depth(
+    lora_blocks: list[int],
+    metadata: Mapping[str, str],
+    target_block_count: int,
+    depth_strategy: str,
+) -> int:
+    """Infer nominal Anima block depth (28/40/52) without misclassifying partial-block LoRAs."""
+    if not lora_blocks:
+        return 0
+    meta_blob = " ".join(
+        str(metadata.get(mk, ""))
+        for mk in (
+            "modelspec.architecture",
+            "ss_base_model_version",
+            "ss_architecture",
+        )
+    ).lower()
+    if "3.8b" in meta_blob or "38b" in meta_blob:
+        return 52
+    if "2.9b" in meta_blob or "29b" in meta_blob:
+        return 40
+    if "2b" in meta_blob:
+        return 28
+
+    max_blk = lora_blocks[-1]
+    if max_blk >= 40:
+        return max(52, max_blk + 1)
+    if 28 <= max_blk <= 39:
+        return 40
+    if len(lora_blocks) >= 24:
+        return 28
+    if depth_strategy == "interpolate" and target_block_count > 28:
+        return 28
+    return target_block_count
+
+
 def resolve_adapter_key_groups(
     adapter_path: str | Path,
     target_keys: list[str],
@@ -226,6 +262,7 @@ def resolve_adapter_key_groups(
     profile: ArchProfile | None = None,
 ) -> tuple[dict[str, AdapterGroup], bool, int, int]:
     """Map adapter groups to target checkpoint keys using headers only (zero payload loads)."""
+    _tensors, metadata, _bytes = read_safetensors_header(Path(adapter_path))
     groups = parse_adapter_groups(adapter_path)
     target_set, norm_index = _build_target_key_index(target_keys)
     matched_map: dict[str, AdapterGroup] = {}
@@ -242,31 +279,31 @@ def resolve_adapter_key_groups(
         target_blocks = extract_anima_block_indices(target_keys)
         lora_blocks = extract_anima_block_indices(g.stem for g in groups)
         target_block_count = len(target_blocks)
-        lora_block_count = len(lora_blocks)
-        if (
-            lora_block_count > 0
-            and target_block_count > 0
-            and lora_block_count != target_block_count
-        ):
-            depth_remapped = True
-            block_index = _build_anima_block_group_index(groups)
-            remapped: dict[str, AdapterGroup] = {}
-            for tk in target_keys:
-                m = _ANIMA_BLOCK_SPLIT_RE.search(tk)
-                if m is None:
-                    if tk in matched_map:
-                        remapped[tk] = matched_map[tk]
-                    continue
-                target_blk = int(m.group(1))
-                sub_norm = _normalize_token(m.group(2))
-                src_blk = map_anima_depth_index(
-                    target_blk, lora_block_count, target_block_count, depth_strategy
-                )
-                if src_blk is not None:
-                    grp = block_index.get((src_blk, sub_norm))
-                    if grp is not None:
-                        remapped[tk] = grp
-            matched_map = remapped
+        if lora_blocks and target_block_count > 0:
+            inferred_depth = _infer_anima_adapter_depth(
+                lora_blocks, metadata, target_block_count, depth_strategy
+            )
+            lora_block_count = inferred_depth
+            if inferred_depth > 0 and inferred_depth != target_block_count:
+                depth_remapped = True
+                block_index = _build_anima_block_group_index(groups)
+                remapped: dict[str, AdapterGroup] = {}
+                for tk in target_keys:
+                    m = _ANIMA_BLOCK_SPLIT_RE.search(tk)
+                    if m is None:
+                        if tk in matched_map:
+                            remapped[tk] = matched_map[tk]
+                        continue
+                    target_blk = int(m.group(1))
+                    sub_norm = _normalize_token(m.group(2))
+                    src_blk = map_anima_depth_index(
+                        target_blk, inferred_depth, target_block_count, depth_strategy
+                    )
+                    if src_blk is not None:
+                        grp = block_index.get((src_blk, sub_norm))
+                        if grp is not None:
+                            remapped[tk] = grp
+                matched_map = remapped
 
     if target_components is not None and profile is not None:
         allowed_ids = set(target_components)
@@ -284,6 +321,97 @@ def resolve_adapter_key_groups(
     return matched_map, depth_remapped, lora_block_count, target_block_count
 
 
+def _check_group_header_shape(
+    tk: str,
+    grp: AdapterGroup,
+    base_shape: list[int],
+    tensors: Mapping[str, Mapping[str, Any]],
+) -> str | None:
+    """Validate linear, Conv2D, LoHa, LoKr, and DoRA tensor dimensions from headers only."""
+    parts = grp.parts
+    expected_numel = math.prod(base_shape)
+
+    def _shape(part_name: str) -> list[int] | None:
+        key = parts.get(part_name)
+        if not key or key not in tensors:
+            return None
+        return [int(d) for d in tensors[key]["shape"]]
+
+    dora_s = _shape("dora_scale")
+    if dora_s is not None and (not dora_s or dora_s[0] != base_shape[0]):
+        return f"'{tk}' expects DoRA scale dim {base_shape[0]}, adapter has {dora_s}"
+
+    if grp.adapter_type == "lokr":
+        w1_a, w1_b, w1 = _shape("lokr_w1_a"), _shape("lokr_w1_b"), _shape("lokr_w1")
+        w2_a, w2_b, w2 = _shape("lokr_w2_a"), _shape("lokr_w2_b"), _shape("lokr_w2")
+        s1 = [w1_a[0], w1_b[1]] if (w1_a and w1_b and len(w1_a) >= 2 and len(w1_b) >= 2) else w1
+        if w2_a and w2_b and len(w2_a) >= 2 and len(w2_b) >= 2:
+            s2 = [w2_a[0], math.prod(w2_b[1:])] if len(w2_a) == 4 else [w2_a[0], w2_b[1]]
+        else:
+            s2 = w2
+        if s1 and s2:
+            kron_numel = math.prod(s1) * math.prod(s2)
+            if kron_numel != expected_numel:
+                return (
+                    f"'{tk}' expects {expected_numel} elements ({tuple(base_shape)}), "
+                    f"LoKr delta produces {kron_numel} elements"
+                )
+            if len(s1) >= 2 and len(s2) >= 2 and s1[0] * s2[0] != base_shape[0]:
+                return (
+                    f"'{tk}' expects out_dim {base_shape[0]}, "
+                    f"LoKr delta has {s1[0] * s2[0]}"
+                )
+        return None
+
+    if grp.adapter_type == "loha":
+        w1_a, w1_b = _shape("hada_w1_a"), _shape("hada_w1_b")
+        t1 = _shape("hada_t1")
+        if t1 and w1_a and w1_b and len(t1) == 4 and len(w1_a) >= 2 and len(w1_b) >= 2:
+            delta_shape = [w1_a[1], w1_b[1], t1[2], t1[3]]
+            if delta_shape != base_shape and math.prod(delta_shape) != expected_numel:
+                return (
+                    f"'{tk}' expects {tuple(base_shape)}, "
+                    f"LoHa Tucker delta has {tuple(delta_shape)}"
+                )
+        elif w1_a and w1_b and len(w1_a) >= 2 and len(w1_b) >= 2:
+            out_dim, in_dim = w1_a[0], w1_b[1]
+            if out_dim * in_dim != expected_numel or out_dim != base_shape[0]:
+                return (
+                    f"'{tk}' expects {tuple(base_shape)}, "
+                    f"LoHa delta has ({out_dim}, {in_dim})"
+                )
+        return None
+
+    down_s = (
+        _shape("lora_down.weight")
+        or _shape("lora_A.weight")
+        or _shape("lora_A.default.weight")
+    )
+    up_s = (
+        _shape("lora_up.weight")
+        or _shape("lora_B.weight")
+        or _shape("lora_B.default.weight")
+    )
+    if down_s and up_s and len(down_s) >= 2 and len(up_s) >= 2:
+        out_dim, in_dim = up_s[0], down_s[1]
+        if out_dim != base_shape[0] or in_dim != base_shape[1]:
+            return (
+                f"'{tk}' expects ({base_shape[0]}, {base_shape[1]}), "
+                f"adapter has ({out_dim}, {in_dim})"
+            )
+        if len(base_shape) == 4 and len(down_s) == 4 and len(up_s) == 4:
+            if up_s[2:] == [1, 1]:
+                delta_shape = [up_s[0], down_s[1], down_s[2], down_s[3]]
+            else:
+                delta_shape = [up_s[0], down_s[1], *down_s[2:]]
+            if delta_shape != base_shape and math.prod(delta_shape) != expected_numel:
+                return (
+                    f"'{tk}' expects Conv2D shape {tuple(base_shape)}, "
+                    f"adapter produces {tuple(delta_shape)}"
+                )
+    return None
+
+
 def validate_adapter_compatibility(
     adapter_path: str | Path,
     target_shapes: Mapping[str, list[int]],
@@ -292,7 +420,7 @@ def validate_adapter_compatibility(
     target_components: list[str] | None = None,
     profile: ArchProfile | None = None,
 ) -> tuple[int, str | None]:
-    """Header-only preflight check verifying adapter key overlap and linear/conv dimensions."""
+    """Header-only preflight check verifying adapter key overlap and linear/conv/LyCORIS shapes."""
     tensors, _meta, _bytes = read_safetensors_header(Path(adapter_path))
     matched_map, _remapped, _lb, _tb = resolve_adapter_key_groups(
         adapter_path,
@@ -305,27 +433,9 @@ def validate_adapter_compatibility(
         base_shape = target_shapes.get(tk)
         if not base_shape or len(base_shape) < 2:
             continue
-        down_k = (
-            grp.parts.get("lora_down.weight")
-            or grp.parts.get("lora_A.weight")
-            or grp.parts.get("lora_A.default.weight")
-        )
-        up_k = (
-            grp.parts.get("lora_up.weight")
-            or grp.parts.get("lora_B.weight")
-            or grp.parts.get("lora_B.default.weight")
-        )
-        if down_k and up_k and down_k in tensors and up_k in tensors:
-            down_s = [int(d) for d in tensors[down_k]["shape"]]
-            up_s = [int(d) for d in tensors[up_k]["shape"]]
-            if len(down_s) >= 2 and len(up_s) >= 2:
-                out_dim, in_dim = up_s[0], down_s[1]
-                if out_dim != base_shape[0] or in_dim != base_shape[1]:
-                    return (
-                        len(matched_map),
-                        f"'{tk}' expects ({base_shape[0]}, {base_shape[1]}), "
-                        f"adapter has ({out_dim}, {in_dim})",
-                    )
+        err = _check_group_header_shape(tk, grp, base_shape, tensors)
+        if err is not None:
+            return len(matched_map), err
     return len(matched_map), None
 
 

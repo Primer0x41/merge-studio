@@ -40,16 +40,30 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.state.comfy_bridge = comfy_bridge
     application.state.models_cache = None
 
+    cors_origins = [
+        "http://localhost:7870",
+        "http://127.0.0.1:7870",
+    ]
+    if cfg.frontend_origin:
+        origin = cfg.frontend_origin.strip().rstrip("/")
+        if origin and origin not in cors_origins:
+            cors_origins.append(origin)
+        alt = (
+            origin.replace("http://127.0.0.1", "http://localhost")
+            if origin.startswith("http://127.0.0.1")
+            else origin.replace("http://localhost", "http://127.0.0.1")
+            if origin.startswith("http://localhost")
+            else ""
+        )
+        if alt and alt not in cors_origins:
+            cors_origins.append(alt)
+
     application.add_middleware(
         CORSMiddleware,
-        allow_origins=[
-            "http://localhost:7870",
-            "http://127.0.0.1:7870",
-        ],
-        allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_origins=cors_origins,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_headers=["Content-Type"],
     )
 
     application.include_router(api_router)

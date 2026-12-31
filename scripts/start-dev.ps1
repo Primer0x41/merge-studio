@@ -895,7 +895,13 @@ $runtimeModeLabel = ""
 
 if ($hasUv -and -not $forcePipMode) {
     $runtimeModeLabel = "uv"
-    $venvHealthy = (Test-Path -LiteralPath $backendVenvPython -PathType Leaf) -and (Test-BackendImports $backendVenvPython)
+    $backendStamp = Join-Path $backendVenv ".mergestudio-deps.stamp"
+    $backendPyproject = Join-Path $BackendDir "pyproject.toml"
+    $backendLock = Join-Path $BackendDir "uv.lock"
+    $manifestNewer = (-not (Test-Path -LiteralPath $backendStamp -PathType Leaf)) -or
+        ((Test-Path -LiteralPath $backendPyproject -PathType Leaf) -and ((Get-Item -LiteralPath $backendPyproject).LastWriteTimeUtc -gt (Get-Item -LiteralPath $backendStamp).LastWriteTimeUtc)) -or
+        ((Test-Path -LiteralPath $backendLock -PathType Leaf) -and ((Get-Item -LiteralPath $backendLock).LastWriteTimeUtc -gt (Get-Item -LiteralPath $backendStamp).LastWriteTimeUtc))
+    $venvHealthy = (Test-Path -LiteralPath $backendVenvPython -PathType Leaf) -and (-not $manifestNewer) -and (Test-BackendImports $backendVenvPython)
     if (-not $venvHealthy) {
         Write-Host "[setup] Syncing backend Python dependencies via uv (uv sync)..." -ForegroundColor Cyan
         Push-Location -LiteralPath $BackendDir
@@ -910,6 +916,7 @@ if ($hasUv -and -not $forcePipMode) {
         if (-not (Test-Path -LiteralPath $backendVenvPython -PathType Leaf)) {
             throw "Expected backend virtual environment interpreter was not created at: $backendVenvPython"
         }
+        Set-Content -LiteralPath $backendStamp -Value (Get-Date -Format "o") -Encoding ASCII
         Write-Host "[setup] Backend dependencies installed.`n" -ForegroundColor Green
     }
     $backendPythonExe = $backendVenvPython
@@ -1274,7 +1281,8 @@ $backendEnv = @{
     "MERGESTUDIO_OUTPUT_DIR"  = $resolvedOutput
     "MERGESTUDIO_TEMP_DIR"    = $resolvedTemp
     "MERGESTUDIO_DATA_DIR"    = $resolvedData
-    "MERGESTUDIO_COMFYUI_URL" = $(if (-not [string]::IsNullOrWhiteSpace($trimmedComfy)) { $trimmedComfy } else { $null })
+    "MERGESTUDIO_COMFYUI_URL"     = $(if (-not [string]::IsNullOrWhiteSpace($trimmedComfy)) { $trimmedComfy } else { $null })
+    "MERGESTUDIO_FRONTEND_ORIGIN" = $frontendUrl
     "PYTHONUNBUFFERED"        = "1"
     "PYTHONUTF8"              = "1"
 }

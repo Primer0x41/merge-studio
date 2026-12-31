@@ -8,10 +8,12 @@ from pathlib import Path
 from app.registry import maybe_profile
 from app.registry.detector import inspect_model, read_checkpoint_headers
 from app.schemas.architecture import (
+    ArchProfile,
     CompatibilityIssue,
     CompatibilityReport,
     ModelInspectionResult,
 )
+from app.schemas.dag import collect_reachable_nodes_in_topo_order
 from app.schemas.recipe import LoraNode, MergeNode, ModelNode, RecipeDocument, RecipeNode
 
 _FP8_DTYPES: frozenset[str] = frozenset({"F8_E4M3", "F8_E5M2", "F8_E4M3FN", "F8_E5M2FNUZ"})
@@ -61,79 +63,36 @@ def _read_shapes_for_checkpoint(inspection: ModelInspectionResult) -> dict[str, 
 
 
 
-def _are_text_encoders_isolated(recipe: RecipeDocument) -> bool:
-    """Return True if the output merge locks CLIP/text encoder components to alpha=0."""
-    target = next(
-        (n for n in recipe.nodes if n.id == recipe.output_node_id and isinstance(n, MergeNode)),
-        None,
-    )
-    if target is None:
+_TEXT_ENCODER_COMPONENT_IDS: frozenset[str] = frozenset({"clip_l", "clip_g", "text_encoder"})
+
+
+def _are_text_encoders_isolated(
+    profile: ArchProfile | None,
+    merge_nodes: list[MergeNode],
+) -> bool:
+    """Return True iff every reachable checkpoint merge locks all profile text encoders to 0."""
+    if profile is not None:
+        te_ids = [c.id for c in profile.components if c.id in _TEXT_ENCODER_COMPONENT_IDS]
+    else:
+        te_ids = ["clip_l", "clip_g"]
+    if not te_ids:
         return False
-    comp_w = target.schedule.component_weights
-    te_keys = [k for k in ("clip_l", "clip_g", "text_encoder") if k in comp_w]
-    if not te_keys:
-        return False
-    return all(abs(float(comp_w[k])) <= 1e-6 for k in te_keys)
+    ckpt_merges = [m for m in merge_nodes if m.method != "lora_merge"]
+    if not ckpt_merges:
+        return True
+    for mnode in ckpt_merges:
+        comp_w = mnode.schedule.component_weights
+        for te_id in te_ids:
+            eff_alpha = float(comp_w.get(te_id, mnode.schedule.default_alpha))
+            if abs(eff_alpha) > 1e-6:
+                return False
+    return True
 
 
 def _has_qkv_converter_mismatch(inspections: list[ModelInspectionResult]) -> bool:
     has_fused = any("fused_qkv" in info.variants for info in inspections)
     has_unfused = any("unfused_qkv" in info.variants for info in inspections)
     return has_fused and has_unfused
-
-
-def _collect_reachable_and_detect_cycles(
-    by_id: dict[str, RecipeNode],
-    root_id: str,
-    issues: list[CompatibilityIssue],
-    errors: list[str],
-) -> set[str]:
-    visiting: set[str] = set()
-    visited: set[str] = set()
-    reported_cycles: set[str] = set()
-
-    def _dfs(node_id: str) -> None:
-        if node_id in visited:
-            return
-        if node_id in visiting:
-            if node_id not in reported_cycles:
-                reported_cycles.add(node_id)
-                _add_error(
-                    issues,
-                    errors,
-                    "cycle_detected",
-                    f"Cycle detected in recipe graph involving node '{node_id}'.",
-                    node_id,
-                )
-            return
-        node = by_id.get(node_id)
-        if node is None:
-            return
-        visiting.add(node_id)
-        if isinstance(node, MergeNode):
-            for inp_id in node.inputs:
-                if inp_id in by_id:
-                    _dfs(inp_id)
-        visiting.remove(node_id)
-        visited.add(node_id)
-
-    if root_id in by_id:
-        _dfs(root_id)
-    for nid in by_id:
-        if nid not in visited:
-            _dfs(nid)
-
-    reachable: set[str] = set()
-    stack = [root_id] if root_id in by_id else []
-    while stack:
-        cur = stack.pop()
-        if cur in reachable or cur not in by_id:
-            continue
-        reachable.add(cur)
-        node = by_id[cur]
-        if isinstance(node, MergeNode):
-            stack.extend(inp for inp in node.inputs if inp in by_id)
-    return reachable
 
 
 def _check_graph_integrity(
@@ -157,7 +116,8 @@ def _check_graph_integrity(
         _add_error(issues, errors, "empty_recipe", "Recipe has no nodes.")
         return [], [], []
 
-    if recipe.output_node_id not in by_id:
+    output_node = by_id.get(recipe.output_node_id)
+    if output_node is None:
         _add_error(
             issues,
             errors,
@@ -165,11 +125,32 @@ def _check_graph_integrity(
             f"Output node '{recipe.output_node_id}' does not exist in recipe.",
             recipe.output_node_id,
         )
+    elif not isinstance(output_node, MergeNode):
+        _add_error(
+            issues,
+            errors,
+            "invalid_output_node",
+            (
+                f"Output node '{recipe.output_node_id}' must be a Merge node, "
+                f"got '{output_node.type}'."
+            ),
+            recipe.output_node_id,
+        )
 
-    reachable = _collect_reachable_and_detect_cycles(by_id, recipe.output_node_id, issues, errors)
-    active_nodes = (
-        [n for n in recipe.nodes if n.id in reachable] if reachable else list(recipe.nodes)
+    ordered_reachable, _reachable_ids, cycle_nodes = collect_reachable_nodes_in_topo_order(
+        recipe.nodes,
+        recipe.output_node_id,
     )
+    for cycle_id in cycle_nodes:
+        _add_error(
+            issues,
+            errors,
+            "cycle_detected",
+            f"Cycle detected in recipe graph involving node '{cycle_id}'.",
+            cycle_id,
+        )
+
+    active_nodes = ordered_reachable if ordered_reachable else list(recipe.nodes)
 
     model_nodes = [n for n in active_nodes if isinstance(n, ModelNode)]
     lora_nodes = [n for n in active_nodes if isinstance(n, LoraNode)]
@@ -194,6 +175,9 @@ def _check_graph_integrity(
                 f"Merge node '{mnode.id}' has no inputs.",
                 mnode.id,
             )
+
+        seen_inputs: set[str] = set()
+        reported_dups: set[str] = set()
         for inp_id in mnode.inputs:
             if inp_id not in by_id:
                 _add_error(
@@ -201,6 +185,31 @@ def _check_graph_integrity(
                     errors,
                     "dangling_input_ref",
                     f"Merge node '{mnode.id}' references missing input node '{inp_id}'.",
+                    mnode.id,
+                )
+            if inp_id in seen_inputs and inp_id not in reported_dups:
+                reported_dups.add(inp_id)
+                _add_error(
+                    issues,
+                    errors,
+                    "duplicate_merge_input",
+                    f"Merge node '{mnode.id}' connects input '{inp_id}' more than once.",
+                    mnode.id,
+                )
+            seen_inputs.add(inp_id)
+
+        for ov in mnode.schedule.regex_overrides:
+            try:
+                re.compile(ov.pattern)
+            except re.error as exc:
+                _add_error(
+                    issues,
+                    errors,
+                    "invalid_regex_override",
+                    (
+                        f"Merge node '{mnode.id}' has invalid regex override "
+                        f"'{ov.pattern}': {exc}"
+                    ),
                     mnode.id,
                 )
 
@@ -237,6 +246,22 @@ def _check_graph_integrity(
                 ),
                 mnode.id,
             )
+
+        if mnode.method == "balance_attention":
+            for inp_id in mnode.inputs:
+                inp_node = by_id.get(inp_id)
+                if isinstance(inp_node, MergeNode):
+                    _add_error(
+                        issues,
+                        errors,
+                        "balance_attention_requires_model_nodes",
+                        (
+                            f"Balance Attention node '{mnode.id}' requires direct checkpoint "
+                            f"inputs for joint Q/K/V/O head alignment; upstream merge "
+                            f"'{inp_id}' is not supported."
+                        ),
+                        mnode.id,
+                    )
 
         if mnode.method == "lora_merge":
             if len(mnode.inputs) >= 1:
@@ -283,7 +308,25 @@ def _check_graph_integrity(
     return model_nodes, lora_nodes, merge_nodes
 
 
-def validate_recipe(recipe: RecipeDocument) -> CompatibilityReport:
+def _is_path_within_roots(raw_path: str, allowed_roots: list[Path] | None) -> bool:
+    if allowed_roots is None:
+        return True
+    try:
+        candidate = Path(raw_path).expanduser().resolve()
+    except OSError:
+        return False
+    for root in allowed_roots:
+        resolved_root = root.expanduser().resolve()
+        if candidate == resolved_root or resolved_root in candidate.parents:
+            return True
+    return False
+
+
+def validate_recipe(
+    recipe: RecipeDocument,
+    *,
+    allowed_roots: list[Path] | None = None,
+) -> CompatibilityReport:
     """Validate a `RecipeDocument` strictly via header inspection (zero payload loads)."""
     issues: list[CompatibilityIssue] = []
     errors: list[str] = []
@@ -298,7 +341,7 @@ def validate_recipe(recipe: RecipeDocument) -> CompatibilityReport:
             f"Unknown recipe architecture_id: '{recipe.architecture_id}'.",
         )
 
-    model_nodes, lora_nodes, _merge_nodes = _check_graph_integrity(recipe, issues, errors)
+    model_nodes, lora_nodes, merge_nodes = _check_graph_integrity(recipe, issues, errors)
 
     if profile is not None and profile.family == "anima" and recipe.output.dtype == "fp16":
         _add_warning(
@@ -374,6 +417,18 @@ def validate_recipe(recipe: RecipeDocument) -> CompatibilityReport:
                 errors,
                 "empty_model_path",
                 f"Model node '{node.id}' has an empty file path.",
+                node.id,
+            )
+            continue
+        if not _is_path_within_roots(node.path, allowed_roots):
+            _add_error(
+                issues,
+                errors,
+                "path_outside_allowed_roots",
+                (
+                    f"Model '{_node_display_name(node)}' path is outside configured "
+                    "model roots and output directory."
+                ),
                 node.id,
             )
             continue
@@ -496,6 +551,18 @@ def validate_recipe(recipe: RecipeDocument) -> CompatibilityReport:
                 errors,
                 "empty_lora_path",
                 f"Adapter node '{lnode.id}' has an empty file path.",
+                lnode.id,
+            )
+            continue
+        if not _is_path_within_roots(lnode.path, allowed_roots):
+            _add_error(
+                issues,
+                errors,
+                "path_outside_allowed_roots",
+                (
+                    f"Adapter '{_node_display_name(lnode)}' path is outside configured "
+                    "model roots and output directory."
+                ),
                 lnode.id,
             )
             continue
@@ -643,7 +710,11 @@ def validate_recipe(recipe: RecipeDocument) -> CompatibilityReport:
 
         has_pony = any("Pony" in info.lineage_indicators for _n, info in valid_ckpts)
         has_illustrious = any("Illustrious" in info.lineage_indicators for _n, info in valid_ckpts)
-        if has_pony and has_illustrious and not _are_text_encoders_isolated(recipe):
+        if (
+            has_pony
+            and has_illustrious
+            and not _are_text_encoders_isolated(profile, merge_nodes)
+        ):
             _add_warning(
                 issues,
                 warnings,
@@ -804,28 +875,59 @@ def validate_recipe(recipe: RecipeDocument) -> CompatibilityReport:
         and recipe.output.replacement_vae_path.strip()
         and valid_ckpts
     ):
-        from app.engine.vae import validate_replacement_vae
-
-        vae_res = validate_replacement_vae(
-            recipe.output.replacement_vae_path,
-            valid_ckpts[0][0].path,
-            architecture_id=recipe.architecture_id,
-            allow_cosine_override=recipe.output.allow_vae_cosine_override,
-        )
-        if not vae_res.valid:
+        if not _is_path_within_roots(recipe.output.replacement_vae_path, allowed_roots):
             _add_error(
                 issues,
                 errors,
-                vae_res.error_code or "vae_invalid",
-                vae_res.message,
+                "path_outside_allowed_roots",
+                "Replacement VAE path is outside configured model roots and output directory.",
             )
-        elif vae_res.warning:
-            _add_warning(
-                issues,
-                warnings,
-                vae_res.warning_code or "vae_warning",
-                vae_res.warning,
+        else:
+            from app.engine.vae import validate_replacement_vae
+
+            vae_res = validate_replacement_vae(
+                recipe.output.replacement_vae_path,
+                valid_ckpts[0][0].path,
+                architecture_id=recipe.architecture_id,
+                allow_cosine_override=recipe.output.allow_vae_cosine_override,
             )
+            if not vae_res.valid:
+                _add_error(
+                    issues,
+                    errors,
+                    vae_res.error_code or "vae_invalid",
+                    vae_res.message,
+                )
+            elif vae_res.warning:
+                _add_warning(
+                    issues,
+                    warnings,
+                    vae_res.warning_code or "vae_warning",
+                    vae_res.warning,
+                )
+
+    if recipe.output.output_prefix_mode != "auto" and valid_ckpts:
+        from app.engine.prefix_remap import rewrite_output_key
+
+        anchor_shapes_for_prefix = _read_shapes_for_checkpoint(valid_ckpts[0][1])
+        seen_rewritten: dict[str, str] = {}
+        for orig_k in anchor_shapes_for_prefix:
+            if recipe.output.strip_ema and orig_k.startswith("model_ema."):
+                continue
+            rewritten = rewrite_output_key(orig_k, recipe.output.output_prefix_mode)
+            prev_k = seen_rewritten.get(rewritten)
+            if prev_k is not None and prev_k != orig_k:
+                _add_error(
+                    issues,
+                    errors,
+                    "output_prefix_collision",
+                    (
+                        f"Output prefix mode '{recipe.output.output_prefix_mode}' causes "
+                        f"duplicate key collision '{rewritten}' (from '{prev_k}' and '{orig_k}')."
+                    ),
+                )
+                break
+            seen_rewritten[rewritten] = orig_k
 
     status = "blocked" if errors else ("warning" if warnings else "ok")
     return CompatibilityReport(

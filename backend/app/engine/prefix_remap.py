@@ -38,6 +38,43 @@ def split_root_prefix(key: str) -> tuple[str, str]:
             return prefix, key[len(prefix) :]
     return "", key
 
+_BARE_DIFFUSION_ROOTS: tuple[str, ...] = (
+    "blocks.",
+    "double_blocks.",
+    "single_blocks.",
+    "transformer_blocks.",
+    "layers.",
+    "llm_adapter.",
+    "x_embedder.",
+    "t_embedder.",
+    "t_embedding_norm.",
+    "pos_embedder.",
+    "final_layer.",
+    "img_in.",
+    "txt_in.",
+    "time_in.",
+    "vector_in.",
+    "guidance_in.",
+    "final_linear_video.",
+    "video_head_modulation.",
+    "video_embedder.",
+    "text_embedder.",
+    "time_embedding.",
+    "rope.",
+)
+
+
+def rewrite_output_key(key: str, output_prefix_mode: str) -> str:
+    """Rewrite a diffusion tensor key for `auto`, `comfyui`, or `raw` output prefix mode."""
+    if output_prefix_mode == "auto":
+        return key
+    prefix, stem = split_root_prefix(key)
+    if output_prefix_mode == "raw":
+        return stem if prefix else key
+    if output_prefix_mode == "comfyui" and (prefix or key.startswith(_BARE_DIFFUSION_ROOTS)):
+        return f"model.diffusion_model.{stem}"
+    return key
+
 
 def detect_dominant_prefix(keys: Iterable[str]) -> str:
     """Return the most frequent known diffusion root prefix across `keys` (or `""`)."""

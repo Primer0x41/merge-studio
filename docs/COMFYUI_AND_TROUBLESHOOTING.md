@@ -16,7 +16,7 @@ run.bat -ModelRoots "D:\Models" -ComfyUrl "http://127.0.0.1:8188"
 Ensure ComfyUI is running and can see both your input checkpoints and MergeStudio's `outputs/` folder (e.g., via ComfyUI's `extra_model_paths.yaml`).
 
 ### Step 2 — Choose the Right Loader Mode Inside the Preview Modal
-Click **Preview** in the top header. The status badge shows **`Online`** when ComfyUI responds.
+Click **Optics** in the top header. The status badge shows **`Connected`** when ComfyUI responds.
 
 | Architecture Type | Loader Mode to Select | What Else to Fill In |
 | :--- | :--- | :--- |
@@ -24,7 +24,7 @@ Click **Preview** in the top header. The status badge shows **`Online`** when Co
 | **Anima 2B / 2.9B / 3.8B**, **FLUX.1 / FLUX.2**, **MOSS 5B** *(standalone diffusion weights)* | **UNET + CLIP + VAE** (`UNETLoader` + `CLIPLoader` + `VAELoader`) | Exact **CLIP Filename**, **CLIP Type**, and **VAE Filename** as listed in ComfyUI's `text_encoders/` and `vae/` folders. |
 
 ### Step 3 — Inspect Results
-- Click **Run 3-Way Comparison** and use `Fit`, `100%`, or `200%` zoom to inspect fine details.
+- Click **Run Compare** and use `Fit`, `100%`, `150%`, or `200%` zoom to inspect fine details.
 - **Automatic VRAM Protection:** While a CUDA merge job is running, MergeStudio temporarily blocks preview requests (`HTTP 409`) so ComfyUI and the merger never fight over GPU VRAM.
 
 ---

@@ -16,6 +16,7 @@ import { ScrubNumber, SegmentedControl, StudioSwitch } from "./ui/index.ts";
 
 export interface BlockWeightEditorProps {
   activeArch: ArchProfile | undefined;
+  targetNodeId?: string;
   methodId?: string;
   defaultAlpha: number;
   blockWeights: Record<string, number>;
@@ -140,6 +141,7 @@ function PresetCurveIcon({
 
 export function BlockWeightEditor({
   activeArch,
+  targetNodeId,
   methodId = "weighted_sum",
   defaultAlpha,
   blockWeights,
@@ -267,7 +269,9 @@ export function BlockWeightEditor({
             accent="cyan"
             showNumericInput
             decimals={2}
-            onChange={setDefaultAlpha}
+            onChange={(next) => {
+              setDefaultAlpha(next, targetNodeId);
+            }}
           />
         </div>
 
@@ -283,9 +287,9 @@ export function BlockWeightEditor({
                 onClick={() => {
                   playSound("step");
                   if (preset.id === "flat") {
-                    clearBlockWeights();
+                    clearBlockWeights(targetNodeId);
                   } else {
-                    applyPreset(preset.id, blocks);
+                    applyPreset(preset.id, blocks, targetNodeId);
                   }
                 }}
                 className={`ms-chamfer-br-sm inline-flex cursor-pointer items-center gap-2 whitespace-nowrap rounded-[1px] border px-2.5 py-1.5 font-display text-[0.8125rem] font-bold uppercase tracking-[0.06em] transition-all active:scale-[0.985] ${
@@ -338,7 +342,7 @@ export function BlockWeightEditor({
                         <button
                           type="button"
                           onClick={() => {
-                            clearComponentWeight(comp.id);
+                            clearComponentWeight(comp.id, targetNodeId);
                           }}
                           className="cursor-pointer font-semibold text-[#5ef6ff] hover:underline"
                         >
@@ -358,7 +362,7 @@ export function BlockWeightEditor({
                       decimals={2}
                       accent={hasOverride ? "cyan" : "yellow"}
                       onChange={(next) => {
-                        setComponentWeight(comp.id, next);
+                        setComponentWeight(comp.id, next, targetNodeId);
                       }}
                     />
                   </div>
@@ -416,8 +420,12 @@ export function BlockWeightEditor({
               minAlpha={alphaCfg.min}
               maxAlpha={alphaCfg.max}
               shortLabel={alphaCfg.shortLabel}
-              onCommitBlockWeights={applyBlockWeights}
-              onResetAll={clearBlockWeights}
+              onCommitBlockWeights={(w) => {
+                applyBlockWeights(w, targetNodeId);
+              }}
+              onResetAll={() => {
+                clearBlockWeights(targetNodeId);
+              }}
             />
           ) : (
             <div className="space-y-3">
@@ -460,7 +468,7 @@ export function BlockWeightEditor({
                               accent={hasCustom ? "cyan" : "yellow"}
                               dataTestId={`block-slider-${block.id}`}
                               onChange={(next) => {
-                                setBlockWeight(block.id, next);
+                                setBlockWeight(block.id, next, targetNodeId);
                               }}
                             />
                           </div>
@@ -475,7 +483,7 @@ export function BlockWeightEditor({
                             defaultValue={defaultAlpha}
                             ariaLabel={`${block.label} weight`}
                             onChange={(next) => {
-                              setBlockWeight(block.id, next);
+                              setBlockWeight(block.id, next, targetNodeId);
                             }}
                           />
                         </div>

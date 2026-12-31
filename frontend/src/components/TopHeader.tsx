@@ -16,7 +16,8 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { exportRecipeMecha, importRecipeMecha } from "../api/client.ts";
-import type { ArchProfile, RecipeDocument } from "../api/types.ts";
+import type { ArchProfile } from "../api/types.ts";
+import { normalizeRecipeDocument } from "../lib/dagGraph.ts";
 import {
   isSoundEnabled,
   playSound,
@@ -76,16 +77,6 @@ function triggerDownload(filename: string, content: string, mimeType: string): v
   link.click();
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
-}
-
-function isRecipeDocument(value: unknown): value is RecipeDocument {
-  if (typeof value !== "object" || value === null) return false;
-  const obj = value as Record<string, unknown>;
-  return (
-    typeof obj["architecture_id"] === "string" &&
-    Array.isArray(obj["nodes"]) &&
-    typeof obj["output_node_id"] === "string"
-  );
 }
 
 export function TopHeader({
@@ -176,10 +167,11 @@ export function TopHeader({
       const text = await file.text();
       if (file.name.toLowerCase().endsWith(".json") || text.trimStart().startsWith("{")) {
         const parsed: unknown = JSON.parse(text);
-        if (!isRecipeDocument(parsed)) {
-          throw new Error("File is not a valid MergeStudio recipe JSON document.");
-        }
-        loadRecipe(parsed);
+        const normalized = normalizeRecipeDocument(
+          parsed,
+          useRecipeStore.getState().defaultCompute,
+        );
+        loadRecipe(normalized);
         onNotice(`Imported recipe from ${file.name}`);
       } else {
         const imported = await importRecipeMecha({

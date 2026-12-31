@@ -235,7 +235,11 @@ export const useCatalogStore = create<CatalogState>((set, get) => ({
       const next = sortJobsNewestFirst([job, ...filtered]);
       return {
         jobs: next,
-        activeJobId: !isTerminal(job.status) ? job.id : state.activeJobId,
+        activeJobId: !isTerminal(job.status)
+          ? job.id
+          : state.activeJobId === job.id
+            ? null
+            : state.activeJobId,
       };
     });
   },

@@ -13,7 +13,7 @@ dependencies = [
     "torch>=2.7.0",
     "numpy>=2.0.0",
     "scipy>=1.14.0",
-    "sd-mecha>=1.0.0",
+    "sd-mecha>=1.0.0,<2.0.0",
     "tqdm>=4.66.0",
     "httpx>=0.28.0",
     "websockets>=13.0",
@@ -24,6 +24,7 @@ dependencies = [
 dev = [
     "pytest>=8.3.0",
     "pytest-asyncio>=0.25.0",
+    "httpx2>=2.0.0",
     "ruff>=0.9.0",
 ]
 

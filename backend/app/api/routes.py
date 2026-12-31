@@ -182,15 +182,27 @@ async def scan_models(request: Request) -> ScanModelsResponse:
     )
 
 
+def _api_allowed_roots(settings: Settings) -> list[Path] | None:
+    return None if settings.allow_external_paths else settings.allowed_input_roots()
+
+
 @router.post("/recipes/validate", response_model=CompatibilityReport)
-async def validate_recipe_endpoint(recipe: RecipeDocument) -> CompatibilityReport:
-    return validate_recipe(recipe)
+async def validate_recipe_endpoint(
+    request: Request,
+    recipe: RecipeDocument,
+) -> CompatibilityReport:
+    settings = _get_settings(request)
+    return await asyncio.to_thread(
+        validate_recipe,
+        recipe,
+        allowed_roots=_api_allowed_roots(settings),
+    )
 
 
 @router.post("/recipes/dry-run", response_model=DryRunReport)
 async def dry_run_endpoint(request: Request, recipe: RecipeDocument) -> DryRunReport:
     settings = _get_settings(request)
-    return await asyncio.to_thread(run_dry_run, recipe, settings)
+    return await asyncio.to_thread(run_dry_run, recipe, settings, enforce_path_roots=True)
 
 
 @router.post("/recipes/export-mecha", response_model=ExportMechaResponse)
@@ -221,17 +233,21 @@ async def import_mecha_endpoint(payload: ImportMechaRequest) -> RecipeDocument:
 
 
 @router.post("/diagnostics/analyze", response_model=DiagnosticsReport)
-async def analyze_diagnostics_endpoint(payload: DiagnosticsRequest) -> DiagnosticsReport:
+async def analyze_diagnostics_endpoint(
+    request: Request,
+    payload: DiagnosticsRequest,
+) -> DiagnosticsReport:
+    settings = _get_settings(request)
     for label, raw_path in (
         ("base_path", payload.base_path),
         ("model_a_path", payload.model_a_path),
         ("model_b_path", payload.model_b_path),
     ):
         p = Path(raw_path)
-        if not p.exists() or not p.is_file():
+        if not settings.is_input_path_allowed(p) or not p.exists() or not p.is_file():
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"{label} not found: {raw_path}",
+                detail=f"{label} not found or outside allowed roots: {p.name}",
             )
     try:
         return await asyncio.to_thread(
@@ -250,7 +266,12 @@ async def analyze_diagnostics_endpoint(payload: DiagnosticsRequest) -> Diagnosti
 
 @router.post("/jobs", response_model=JobRecord, status_code=status.HTTP_201_CREATED)
 async def create_job(request: Request, recipe: RecipeDocument) -> JobRecord:
-    report = validate_recipe(recipe)
+    settings = _get_settings(request)
+    report = await asyncio.to_thread(
+        validate_recipe,
+        recipe,
+        allowed_roots=_api_allowed_roots(settings),
+    )
     if report.status == "blocked":
         detail: dict[str, Any] = report.model_dump()
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=detail)

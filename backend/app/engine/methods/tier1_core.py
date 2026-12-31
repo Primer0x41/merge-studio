@@ -245,16 +245,10 @@ def clamp_tensor(
     maximums = torch.maximum(b1, b2)
 
     if stiffness > 0.0:
+        s = min(max(float(stiffness), 0.0), 1.0)
         avg = 0.5 * (b1 + b2)
-        smallest_pos = maximums
-        largest_neg = minimums
-        for bound in (b1, b2):
-            smallest_pos = torch.where(
-                (smallest_pos >= bound) & (bound >= avg), bound, smallest_pos
-            )
-            largest_neg = torch.where((largest_neg <= bound) & (bound <= avg), bound, largest_neg)
-        maximums = (1.0 - stiffness) * maximums + stiffness * smallest_pos
-        minimums = (1.0 - stiffness) * minimums + stiffness * largest_neg
+        maximums = (1.0 - s) * maximums + s * avg
+        minimums = (1.0 - s) * minimums + s * avg
 
     clamped = torch.minimum(torch.maximum(af, minimums), maximums)
     if math.isclose(alpha, 1.0, abs_tol=1e-12):

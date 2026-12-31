@@ -57,6 +57,22 @@ class Settings(BaseSettings):
     default_device: Literal["auto", "cuda", "cpu"] = "auto"
     default_threads: int | None = None
     comfyui_url: str | None = None
+    frontend_origin: str | None = None
+    allow_external_paths: bool = False
+
+    def allowed_input_roots(self) -> list[Path]:
+        """Return directories permitted for API-supplied model, adapter, and VAE input paths."""
+        return [*self.model_roots, self.output_dir]
+
+    def is_input_path_allowed(self, raw_path: str | Path) -> bool:
+        """Return True iff `raw_path` resides inside an allowed root (or external override)."""
+        if self.allow_external_paths:
+            return True
+        try:
+            candidate = Path(raw_path).expanduser().resolve()
+        except OSError:
+            return False
+        return any(_is_within(candidate, root) for root in self.allowed_input_roots())
 
     @field_validator("model_roots", mode="before")
     @classmethod

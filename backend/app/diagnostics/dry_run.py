@@ -13,6 +13,7 @@ from app.engine.schedules import resolve_schedule_map
 from app.registry import maybe_profile
 from app.registry.detector import inspect_model, read_checkpoint_headers
 from app.registry.validator import validate_recipe
+from app.schemas.dag import collect_reachable_nodes_in_topo_order
 from app.schemas.diagnostics import DryRunReport, KeyPlanEntry
 from app.schemas.recipe import MergeNode, ModelNode, RecipeDocument, RecipeNode, WeightSchedule
 
@@ -29,20 +30,11 @@ _DIT_COMPONENT_IDS: frozenset[str] = frozenset({"dit_blocks", "double_stream", "
 
 
 def _reachable_nodes(recipe: RecipeDocument) -> list[RecipeNode]:
-    by_id = {n.id: n for n in recipe.nodes}
-    seen: set[str] = set()
-    stack = [recipe.output_node_id] if recipe.output_node_id in by_id else []
-    while stack:
-        cur = stack.pop()
-        if cur in seen or cur not in by_id:
-            continue
-        seen.add(cur)
-        node = by_id[cur]
-        if isinstance(node, MergeNode):
-            stack.extend(inp for inp in node.inputs if inp in by_id)
-    if not seen:
-        return list(recipe.nodes)
-    return [n for n in recipe.nodes if n.id in seen]
+    ordered, _reachable, _cycles = collect_reachable_nodes_in_topo_order(
+        recipe.nodes,
+        recipe.output_node_id,
+    )
+    return ordered if ordered else list(recipe.nodes)
 
 
 def _active_schedule(nodes: list[RecipeNode], output_node_id: str) -> WeightSchedule:
@@ -55,10 +47,18 @@ def _active_schedule(nodes: list[RecipeNode], output_node_id: str) -> WeightSche
     return WeightSchedule()
 
 
-def run_dry_run(recipe: RecipeDocument, settings: Settings | None = None) -> DryRunReport:
+def run_dry_run(
+    recipe: RecipeDocument,
+    settings: Settings | None = None,
+    *,
+    enforce_path_roots: bool = False,
+) -> DryRunReport:
     """Validate a recipe and produce its resolved key plan and resource/disk estimates."""
     cfg = settings or get_settings()
-    compatibility = validate_recipe(recipe)
+    allowed_roots = (
+        None if (not enforce_path_roots or cfg.allow_external_paths) else cfg.allowed_input_roots()
+    )
+    compatibility = validate_recipe(recipe, allowed_roots=allowed_roots)
     profile = maybe_profile(recipe.architecture_id)
 
     active_nodes = _reachable_nodes(recipe)
@@ -69,6 +69,8 @@ def run_dry_run(recipe: RecipeDocument, settings: Settings | None = None) -> Dry
 
     for mnode in model_nodes:
         if not mnode.path:
+            continue
+        if enforce_path_roots and not cfg.is_input_path_allowed(mnode.path):
             continue
         info = inspect_model(mnode.path)
         if not info.is_valid or info.file_format != "safetensors":

@@ -34,13 +34,14 @@ from app.engine.precision import (
     resolve_output_dtype,
     select_device,
 )
-from app.engine.prefix_remap import split_root_prefix
+from app.engine.prefix_remap import rewrite_output_key
 from app.engine.vae import StreamingVaeReader
 from app.registry import maybe_profile
 from app.registry.detector import read_safetensors_header
 from app.registry.validator import validate_recipe
 from app.schemas.architecture import CompatibilityReport
-from app.schemas.recipe import LoraNode, RecipeDocument
+from app.schemas.dag import reachable_lora_nodes
+from app.schemas.recipe import RecipeDocument
 
 logger = logging.getLogger(__name__)
 
@@ -65,43 +66,6 @@ def _build_dit_key_patterns(architecture_id: str) -> list[re.Pattern[str]]:
     ]
 
 
-_BARE_DIFFUSION_ROOTS: tuple[str, ...] = (
-    "blocks.",
-    "double_blocks.",
-    "single_blocks.",
-    "transformer_blocks.",
-    "layers.",
-    "llm_adapter.",
-    "x_embedder.",
-    "t_embedder.",
-    "t_embedding_norm.",
-    "pos_embedder.",
-    "final_layer.",
-    "img_in.",
-    "txt_in.",
-    "time_in.",
-    "vector_in.",
-    "guidance_in.",
-    "final_linear_video.",
-    "video_head_modulation.",
-    "video_embedder.",
-    "text_embedder.",
-    "time_embedding.",
-    "rope.",
-)
-
-
-def _rewrite_output_key(key: str, output_prefix_mode: str) -> str:
-    if output_prefix_mode == "auto":
-        return key
-    prefix, stem = split_root_prefix(key)
-    if output_prefix_mode == "raw":
-        return stem if prefix else key
-    if output_prefix_mode == "comfyui" and (prefix or key.startswith(_BARE_DIFFUSION_ROOTS)):
-        return f"model.diffusion_model.{stem}"
-    return key
-
-
 def _build_output_metadata(
     recipe: RecipeDocument,
     compiled: CompiledRecipe,
@@ -119,7 +83,7 @@ def _build_output_metadata(
     metadata["modelspec.merger_tool"] = "MergeStudio"
     metadata["modelspec.date"] = datetime.now(UTC).strftime("%Y-%m-%d")
 
-    lora_nodes = [n for n in recipe.nodes if isinstance(n, LoraNode) and n.path.strip()]
+    lora_nodes = [n for n in reachable_lora_nodes(recipe) if n.path.strip()]
     if lora_nodes:
         baked_desc = [
             f"{Path(n.path).name} (w={n.weight:.2f}, depth={n.depth_strategy})"
@@ -163,8 +127,12 @@ def _heal_nonfinite_tensor(
     else:
         healed = torch.nan_to_num(val_f32, nan=0.0, posinf=0.0, neginf=0.0)
 
-    if output_dtype == torch.float16:
-        healed = healed.clamp(min=-_FP16_CLAMP_MAX, max=_FP16_CLAMP_MAX)
+    if output_dtype.is_floating_point:
+        finfo = torch.finfo(output_dtype)
+        bound = float(finfo.max) * 0.99
+        if output_dtype == torch.float16:
+            bound = min(bound, _FP16_CLAMP_MAX)
+        healed = healed.clamp(min=-bound, max=bound)
     return healed.to(dtype=output_dtype)
 
 
@@ -348,12 +316,20 @@ class _StreamingSafetensorsWriter(WriteOnlyMapping[str, torch.Tensor]):
         self.header: dict[str, Any] = {"__metadata__": dict(metadata)}
         self._file: Any = tmp_path.open("wb", buffering=0)
         filtered_shapes: dict[str, tuple[int, ...]] = {}
+        seen_out_sources: dict[str, str] = {}
         for k, s in expected_shapes.items():
             if strip_ema and k.startswith(_EMA_PREFIX):
                 continue
             if omit_dit_transformer and any(rx.search(k) for rx in self._dit_key_patterns):
                 continue
-            out_k = _rewrite_output_key(k, output_prefix_mode)
+            out_k = rewrite_output_key(k, output_prefix_mode)
+            prev_k = seen_out_sources.get(out_k)
+            if prev_k is not None and prev_k != k:
+                raise ValueError(
+                    f"Output prefix mode '{output_prefix_mode}' caused duplicate output key "
+                    f"collision '{out_k}' (from '{prev_k}' and '{k}')."
+                )
+            seen_out_sources[out_k] = k
             filtered_shapes[out_k] = s
         self._max_header_size = self._reserve_header_space(filtered_shapes, output_dtype)
 
@@ -417,6 +393,8 @@ class _StreamingSafetensorsWriter(WriteOnlyMapping[str, torch.Tensor]):
             if self._heal_nonfinite and value.is_floating_point():
                 fallback = self._read_anchor_fallback(key)
                 value = _heal_nonfinite_tensor(value, fallback, self.output_dtype)
+                if not is_tensor_finite(value):
+                    raise NonFiniteTensorError(key)
                 with self._lock:
                     self.healed_keys += 1
             else:
@@ -441,7 +419,7 @@ class _StreamingSafetensorsWriter(WriteOnlyMapping[str, torch.Tensor]):
         local_offset = state.memory_used
         state.buffer[local_offset : local_offset + tensor_size] = tensor_bytes
         state.memory_used += tensor_size
-        out_key = _rewrite_output_key(key, self._output_prefix_mode)
+        out_key = rewrite_output_key(key, self._output_prefix_mode)
         state.sub_header[out_key] = {
             "dtype": dtype_tag,
             "shape": shape_list,

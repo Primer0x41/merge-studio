@@ -60,13 +60,28 @@ export function PreviewGridModal({ open, onClose }: PreviewGridModalProps) {
   const [negativePrompt, setNegativePrompt] = useState("blurry, lowres, watermark");
   const [seed, setSeed] = useState(42);
   const [steps, setSteps] = useState(20);
-  const [cfg, setCfg] = useState(recipe.architecture_id.startsWith("flux") ? 1.0 : 7.0);
+  const defaultCfgForArch = recipe.architecture_id.startsWith("flux") ? 1.0 : 7.0;
+  const defaultClipTypeForArch = recipe.architecture_id.startsWith("flux")
+    ? "flux"
+    : "qwen_image";
+  const [cfg, setCfg] = useState(defaultCfgForArch);
+  const [cfgUserEdited, setCfgUserEdited] = useState(false);
   const [zoom, setZoom] = useState<ZoomMode>("fit");
   const [focusedSlot, setFocusedSlot] = useState<PreviewSlot | null>(null);
   const [loaderMode, setLoaderMode] = useState<PreviewLoaderMode>("auto");
   const [clipName, setClipName] = useState("");
-  const [clipType, setClipType] = useState("qwen_image");
+  const [clipType, setClipType] = useState(defaultClipTypeForArch);
+  const [clipTypeUserEdited, setClipTypeUserEdited] = useState(false);
   const [vaeName, setVaeName] = useState("");
+
+  useEffect(() => {
+    if (!cfgUserEdited) {
+      setCfg(defaultCfgForArch);
+    }
+    if (!clipTypeUserEdited) {
+      setClipType(defaultClipTypeForArch);
+    }
+  }, [defaultCfgForArch, defaultClipTypeForArch, cfgUserEdited, clipTypeUserEdited]);
 
   const [comparing, setComparing] = useState(false);
   const [compareError, setCompareError] = useState<string | null>(null);
@@ -434,6 +449,7 @@ export function PreviewGridModal({ open, onClose }: PreviewGridModalProps) {
                     defaultValue={7.0}
                     accent="cyan"
                     onChange={(next) => {
+                      setCfgUserEdited(true);
                       setCfg(Math.max(0, Math.min(30, next)));
                     }}
                     className="w-full"
@@ -493,6 +509,7 @@ export function PreviewGridModal({ open, onClose }: PreviewGridModalProps) {
                     type="text"
                     value={clipType}
                     onChange={(evt) => {
+                      setClipTypeUserEdited(true);
                       setClipType(evt.target.value);
                     }}
                     placeholder="qwen_image / flux"

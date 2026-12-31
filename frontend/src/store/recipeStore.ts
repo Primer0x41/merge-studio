@@ -19,6 +19,11 @@ import type {
   RecipeNode,
   SafetyConfig,
 } from "../api/types.ts";
+import {
+  computeTopologicalDagLayout,
+  normalizeRecipeDocument,
+  validateDagConnection,
+} from "../lib/dagGraph.ts";
 import { computeCurveWeights, type CurvePresetDef } from "../utils/curves.ts";
 import { getBasename } from "../utils/formatters.ts";
 
@@ -215,6 +220,19 @@ function getPrimaryMerge(nodes: RecipeNode[], outputNodeId: string): MergeNode |
   );
   if (byMain) return byMain;
   return nodes.find((node): node is MergeNode => node.type === "merge");
+}
+
+function getTargetMerge(
+  nodes: RecipeNode[],
+  outputNodeId: string,
+  targetNodeId?: string,
+): MergeNode | undefined {
+  if (targetNodeId) {
+    return nodes.find(
+      (node): node is MergeNode => node.id === targetNodeId && node.type === "merge",
+    );
+  }
+  return getPrimaryMerge(nodes, outputNodeId);
 }
 
 function defaultPositionForNode(nodeId: string, existingCount: number): { x: number; y: number } {
@@ -485,44 +503,6 @@ function buildInputsFromResolvedSlots(
   return out;
 }
 
-export function rebuildPrimaryInputs(
-  nodes: RecipeNode[],
-  currentInputs: string[],
-  methodId: string,
-): string[] {
-  const existingMerge = nodes.find((n): n is MergeNode => n.type === "merge");
-  const syntheticRecipe: RecipeDocument = {
-    architecture_id: "sdxl",
-    nodes: existingMerge
-      ? nodes.map((n) => (n.id === existingMerge.id ? { ...existingMerge, inputs: currentInputs } : n))
-      : nodes,
-    output_node_id: existingMerge?.id ?? PRIMARY_MERGE_ID,
-    safety: {
-      override_protected_keys: false,
-      allow_rescaled_fp16: false,
-      allow_dequantize_inputs: false,
-      allow_qkv_converter: false,
-      heal_nonfinite: false,
-      preserve_base_llm_adapter: true,
-    },
-    compute: { device: "auto", threads: null },
-    output: {
-      filename: "merged.safetensors",
-      dtype: "bf16",
-      embed_recipe_metadata: true,
-      replacement_vae_path: null,
-      allow_vae_cosine_override: false,
-      strip_ema: true,
-      dit_transformer_mode: "merge",
-      output_prefix_mode: "auto",
-      metadata: {},
-    },
-    ui_layout: { positions: {} },
-  };
-  const slots = resolveWorkbenchSlots(syntheticRecipe);
-  return buildInputsFromResolvedSlots(slots, methodId);
-}
-
 function buildDefaultParams(spec: MethodSpec | undefined): Record<string, MethodParamValue> {
   if (!spec) {
     return {};
@@ -665,13 +645,17 @@ export interface RecipeState {
 
   setMethod: (methodId: string, spec?: MethodSpec) => void;
   setParam: (name: string, value: MethodParamValue) => void;
-  setDefaultAlpha: (alpha: number) => void;
-  setBlockWeight: (blockId: string, alpha: number) => void;
-  setComponentWeight: (componentId: string, alpha: number) => void;
-  clearComponentWeight: (componentId: string) => void;
-  applyPreset: (presetId: CurvePresetDef["id"], blocks: readonly BlockGroup[]) => void;
-  applyBlockWeights: (weights: Record<string, number>) => void;
-  clearBlockWeights: () => void;
+  setDefaultAlpha: (alpha: number, targetNodeId?: string) => void;
+  setBlockWeight: (blockId: string, alpha: number, targetNodeId?: string) => void;
+  setComponentWeight: (componentId: string, alpha: number, targetNodeId?: string) => void;
+  clearComponentWeight: (componentId: string, targetNodeId?: string) => void;
+  applyPreset: (
+    presetId: CurvePresetDef["id"],
+    blocks: readonly BlockGroup[],
+    targetNodeId?: string,
+  ) => void;
+  applyBlockWeights: (weights: Record<string, number>, targetNodeId?: string) => void;
+  clearBlockWeights: (targetNodeId?: string) => void;
 
   setSafetyFlag: (key: keyof SafetyConfig, value: boolean) => void;
   setOutputConfig: (partial: Partial<OutputConfig>) => void;
@@ -682,8 +666,18 @@ export interface RecipeState {
   applyBackendComputeDefaults: (defaults: ComputeConfig) => void;
 
   updateNodePosition: (nodeId: string, x: number, y: number) => void;
-  connectNodes: (sourceId: string, targetId: string) => void;
+  updateNodePositions: (updates: ReadonlyArray<{ id: string; x: number; y: number }>) => void;
+  connectNodes: (
+    sourceId: string,
+    targetId: string,
+    targetHandle?: string | null,
+    methods?: readonly MethodSpec[],
+  ) => boolean;
   disconnectEdge: (sourceId: string, targetId: string) => void;
+  removeNodesAndEdges: (
+    nodeIds: readonly string[],
+    edges: ReadonlyArray<{ source: string; target: string }>,
+  ) => void;
   addDagMergeNode: (methodId?: string, spec?: MethodSpec) => void;
   setOutputNodeId: (nodeId: string) => void;
   autoLayoutDag: () => void;
@@ -691,6 +685,8 @@ export interface RecipeState {
   updateMergeNodeParam: (nodeId: string, name: string, value: MethodParamValue) => void;
   updateMergeNodeAlpha: (nodeId: string, alpha: number) => void;
   reorderMergeNodeInputs: (nodeId: string, inputs: string[]) => void;
+  setMergeInputWeight: (mergeId: string, inputId: string, weight: number) => void;
+  setMergeInputDensity: (mergeId: string, inputId: string, density: number | null) => void;
 
   undo: () => void;
   redo: () => void;
@@ -732,19 +728,40 @@ function nextMergeId(nodes: readonly RecipeNode[]): string {
   return id;
 }
 
+const COALESCE_WINDOW_MS = 450;
+let lastCoalesceKey: string | null = null;
+let lastCoalesceAt = 0;
+
+function resetHistoryCoalescing(): void {
+  lastCoalesceKey = null;
+  lastCoalesceAt = 0;
+}
+
 function commit(
   state: RecipeState,
   updater: (draft: RecipeDocument) => void,
-  options?: { clearReports?: boolean; clearPreset?: boolean },
+  options?: { clearReports?: boolean; clearPreset?: boolean; coalesceKey?: string },
 ): Partial<RecipeState> {
   const previous = cloneRecipe(state.recipe);
   const next = cloneRecipe(state.recipe);
   updater(next);
 
-  const past = [...state.past, previous];
-  if (past.length > MAX_HISTORY) {
-    past.shift();
+  const now = Date.now();
+  const shouldCoalesce =
+    options?.coalesceKey !== undefined &&
+    options.coalesceKey === lastCoalesceKey &&
+    now - lastCoalesceAt <= COALESCE_WINDOW_MS &&
+    state.past.length > 0;
+
+  let past = state.past;
+  if (!shouldCoalesce) {
+    past = [...state.past, previous];
+    if (past.length > MAX_HISTORY) {
+      past.shift();
+    }
   }
+  lastCoalesceKey = options?.coalesceKey ?? null;
+  lastCoalesceAt = options?.coalesceKey ? now : 0;
 
   return {
     recipe: next,
@@ -822,10 +839,11 @@ export const useRecipeStore = create<RecipeState>((set) => ({
             draft.output.replacement_vae_path = null;
             draft.output.allow_vae_cosine_override = false;
             draft.output.dit_transformer_mode = "merge";
-            const merge = getPrimaryMerge(draft.nodes, draft.output_node_id);
-            if (merge) {
-              merge.schedule.block_weights = {};
-              merge.schedule.component_weights = {};
+            for (const node of draft.nodes) {
+              if (node.type === "merge") {
+                node.schedule.block_weights = {};
+                node.schedule.component_weights = {};
+              }
             }
           },
           { clearReports: true, clearPreset: true },
@@ -897,6 +915,16 @@ export const useRecipeStore = create<RecipeState>((set) => ({
         }
 
         const merge = getPrimaryMerge(draft.nodes, draft.output_node_id);
+        if (existingInSlot && existingInSlot.id !== nodeId) {
+          const displacedId = existingInSlot.id;
+          const usedElsewhere = draft.nodes.some(
+            (n) => n.type === "merge" && n.id !== merge?.id && n.inputs.includes(displacedId),
+          );
+          if (!usedElsewhere) {
+            draft.nodes = draft.nodes.filter((n) => n.id !== displacedId);
+            draft.ui_layout.positions = omitKey(draft.ui_layout.positions, displacedId);
+          }
+        }
         if (merge) {
           if (isAdapter && merge.method !== "lora_merge") {
             const prevMethod = merge.method;
@@ -908,11 +936,30 @@ export const useRecipeStore = create<RecipeState>((set) => ({
               "lora_merge",
             );
           }
-          const updatedSlots: ResolvedWorkbenchSlots = {
-            ...slots,
-            [slot]: node,
-          };
-          merge.inputs = buildInputsFromResolvedSlots(updatedSlots, merge.method);
+          if (slots.upstreamMerges.length > 0) {
+            const replacedIdx =
+              existingInSlot !== undefined ? merge.inputs.indexOf(existingInSlot.id) : -1;
+            if (replacedIdx >= 0) {
+              const prevId = merge.inputs[replacedIdx];
+              merge.inputs[replacedIdx] = node.id;
+              if (prevId && prevId !== node.id) {
+                if (merge.input_weights) {
+                  merge.input_weights = omitKey(merge.input_weights, prevId);
+                }
+                if (merge.input_densities) {
+                  merge.input_densities = omitKey(merge.input_densities, prevId);
+                }
+              }
+            } else if (!merge.inputs.includes(node.id)) {
+              merge.inputs.push(node.id);
+            }
+          } else {
+            const updatedSlots: ResolvedWorkbenchSlots = {
+              ...slots,
+              [slot]: node,
+            };
+            merge.inputs = buildInputsFromResolvedSlots(updatedSlots, merge.method);
+          }
         }
       }),
     );
@@ -1008,11 +1055,17 @@ export const useRecipeStore = create<RecipeState>((set) => ({
               "lora_merge",
             );
           }
-          const updatedSlots: ResolvedWorkbenchSlots = {
-            ...slots,
-            extras: [...slots.extras, node],
-          };
-          merge.inputs = buildInputsFromResolvedSlots(updatedSlots, merge.method);
+          if (slots.upstreamMerges.length > 0) {
+            if (!merge.inputs.includes(node.id)) {
+              merge.inputs.push(node.id);
+            }
+          } else {
+            const updatedSlots: ResolvedWorkbenchSlots = {
+              ...slots,
+              extras: [...slots.extras, node],
+            };
+            merge.inputs = buildInputsFromResolvedSlots(updatedSlots, merge.method);
+          }
         }
       }),
     );
@@ -1056,7 +1109,13 @@ export const useRecipeStore = create<RecipeState>((set) => ({
               "lora_merge",
             );
           }
-          merge.inputs = buildInputsFromResolvedSlots(nextSlots, merge.method);
+          if (slots.upstreamMerges.length > 0) {
+            if (!merge.inputs.includes(loraNode.id)) {
+              merge.inputs.push(loraNode.id);
+            }
+          } else {
+            merge.inputs = buildInputsFromResolvedSlots(nextSlots, merge.method);
+          }
         }
       }),
     );
@@ -1094,21 +1153,26 @@ export const useRecipeStore = create<RecipeState>((set) => ({
       if (nodeId === state.recipe.output_node_id) {
         return state;
       }
-      return commit(state, (draft) => {
-        draft.nodes = draft.nodes.filter((node) => node.id !== nodeId);
-        for (const node of draft.nodes) {
-          if (node.type === "merge") {
-            node.inputs = node.inputs.filter((id) => id !== nodeId);
-            if (node.input_weights) {
-              node.input_weights = omitKey(node.input_weights, nodeId);
-            }
-            if (node.input_densities) {
-              node.input_densities = omitKey(node.input_densities, nodeId);
+      const nextSelected =
+        state.selectedNodeId === nodeId ? state.recipe.output_node_id : state.selectedNodeId;
+      return {
+        ...commit(state, (draft) => {
+          draft.nodes = draft.nodes.filter((node) => node.id !== nodeId);
+          for (const node of draft.nodes) {
+            if (node.type === "merge") {
+              node.inputs = node.inputs.filter((id) => id !== nodeId);
+              if (node.input_weights) {
+                node.input_weights = omitKey(node.input_weights, nodeId);
+              }
+              if (node.input_densities) {
+                node.input_densities = omitKey(node.input_densities, nodeId);
+              }
             }
           }
-        }
-        draft.ui_layout.positions = omitKey(draft.ui_layout.positions, nodeId);
-      });
+          draft.ui_layout.positions = omitKey(draft.ui_layout.positions, nodeId);
+        }),
+        selectedNodeId: nextSelected,
+      };
     });
   },
 
@@ -1123,7 +1187,7 @@ export const useRecipeStore = create<RecipeState>((set) => ({
             node.weight = clamped;
           }
         },
-        { clearReports: false },
+        { clearReports: false, coalesceKey: `lora_w:${nodeId}` },
       ),
     );
   },
@@ -1166,7 +1230,7 @@ export const useRecipeStore = create<RecipeState>((set) => ({
             }
           }
         },
-        { clearReports: false },
+        { clearReports: false, coalesceKey: `model_w:${nodeId}` },
       ),
     );
   },
@@ -1192,7 +1256,7 @@ export const useRecipeStore = create<RecipeState>((set) => ({
             }
           }
         },
-        { clearReports: false },
+        { clearReports: false, coalesceKey: `model_d:${nodeId}` },
       ),
     );
   },
@@ -1244,12 +1308,20 @@ export const useRecipeStore = create<RecipeState>((set) => ({
             refreshedSlots.b = savedSlotB;
           }
         } else if (prevMethod !== "lora_merge" && methodId === "lora_merge") {
-          const existingLoras = draft.nodes.filter(
-            (n): n is LoraNode => n.type === "lora",
+          const lorasUsedByOtherMerges = new Set<string>();
+          for (const item of draft.nodes) {
+            if (item.type === "merge" && item.id !== merge.id) {
+              for (const inp of item.inputs) {
+                lorasUsedByOtherMerges.add(inp);
+              }
+            }
+          }
+          const availableLoras = draft.nodes.filter(
+            (n): n is LoraNode => n.type === "lora" && !lorasUsedByOtherMerges.has(n.id),
           );
-          if (existingLoras.length > 0) {
-            refreshedSlots.b = existingLoras[0];
-            refreshedSlots.extras = existingLoras.slice(1);
+          if (availableLoras.length > 0) {
+            refreshedSlots.b = availableLoras[0];
+            refreshedSlots.extras = availableLoras.slice(1);
           }
         }
         merge.method = methodId;
@@ -1259,7 +1331,19 @@ export const useRecipeStore = create<RecipeState>((set) => ({
           prevMethod,
           methodId,
         );
-        merge.inputs = buildInputsFromResolvedSlots(refreshedSlots, methodId);
+        if (refreshedSlots.upstreamMerges.length > 0 && methodId !== "lora_merge") {
+          const byId = new Map<string, RecipeNode>(draft.nodes.map((n) => [n.id, n]));
+          const preserved = merge.inputs.filter((id) => {
+            const n = byId.get(id);
+            return n !== undefined && n.type !== "lora";
+          });
+          merge.inputs =
+            spec?.max_inputs !== undefined && spec.max_inputs !== null
+              ? preserved.slice(0, spec.max_inputs)
+              : preserved;
+        } else {
+          merge.inputs = buildInputsFromResolvedSlots(refreshedSlots, methodId);
+        }
       });
       return { ...patch, selectedNodeId: nextSelectedNodeId };
     });
@@ -1274,59 +1358,63 @@ export const useRecipeStore = create<RecipeState>((set) => ({
           if (!merge) return;
           merge.params[name] = value;
         },
-        { clearReports: false },
+        { clearReports: false, coalesceKey: `param:primary:${name}` },
       ),
     );
   },
 
-  setDefaultAlpha: (alpha) => {
+  setDefaultAlpha: (alpha, targetNodeId) => {
     set((state) =>
       commit(
         state,
         (draft) => {
-          const merge = getPrimaryMerge(draft.nodes, draft.output_node_id);
+          const merge = getTargetMerge(draft.nodes, draft.output_node_id, targetNodeId);
           if (!merge) return;
           merge.schedule.default_alpha = clampForMethod(alpha, merge.method);
         },
-        { clearReports: false },
+        { clearReports: false, coalesceKey: `alpha:${targetNodeId ?? "primary"}` },
       ),
     );
   },
 
-  setBlockWeight: (blockId, alpha) => {
+  setBlockWeight: (blockId, alpha, targetNodeId) => {
     set((state) =>
       commit(
         state,
         (draft) => {
-          const merge = getPrimaryMerge(draft.nodes, draft.output_node_id);
+          const merge = getTargetMerge(draft.nodes, draft.output_node_id, targetNodeId);
           if (!merge) return;
           merge.schedule.block_weights[blockId] = clampForMethod(alpha, merge.method);
         },
-        { clearReports: false, clearPreset: true },
+        {
+          clearReports: false,
+          clearPreset: !targetNodeId || targetNodeId === state.recipe.output_node_id,
+          coalesceKey: `blk:${targetNodeId ?? "primary"}:${blockId}`,
+        },
       ),
     );
   },
 
-  setComponentWeight: (componentId, alpha) => {
+  setComponentWeight: (componentId, alpha, targetNodeId) => {
     set((state) =>
       commit(
         state,
         (draft) => {
-          const merge = getPrimaryMerge(draft.nodes, draft.output_node_id);
+          const merge = getTargetMerge(draft.nodes, draft.output_node_id, targetNodeId);
           if (!merge) return;
           merge.schedule.component_weights[componentId] = clampForMethod(alpha, merge.method);
         },
-        { clearReports: false },
+        { clearReports: false, coalesceKey: `comp:${targetNodeId ?? "primary"}:${componentId}` },
       ),
     );
   },
 
-  clearComponentWeight: (componentId) => {
+  clearComponentWeight: (componentId, targetNodeId) => {
     set((state) =>
       commit(
         state,
         (draft) => {
-          const merge = getPrimaryMerge(draft.nodes, draft.output_node_id);
+          const merge = getTargetMerge(draft.nodes, draft.output_node_id, targetNodeId);
           if (!merge) return;
           merge.schedule.component_weights = omitKey(
             merge.schedule.component_weights,
@@ -1338,54 +1426,61 @@ export const useRecipeStore = create<RecipeState>((set) => ({
     );
   },
 
-  applyPreset: (presetId, blocks) => {
+  applyPreset: (presetId, blocks, targetNodeId) => {
     set((state) => {
-      const merge = getPrimaryMerge(state.recipe.nodes, state.recipe.output_node_id);
+      const merge = getTargetMerge(state.recipe.nodes, state.recipe.output_node_id, targetNodeId);
       const baseAlpha = merge?.schedule.default_alpha ?? 0.5;
       const weights = computeCurveWeights(presetId, blocks, baseAlpha);
+      const isPrimary = !targetNodeId || targetNodeId === state.recipe.output_node_id;
       return {
         ...commit(
           state,
           (draft) => {
-            const target = getPrimaryMerge(draft.nodes, draft.output_node_id);
+            const target = getTargetMerge(draft.nodes, draft.output_node_id, targetNodeId);
             if (!target) return;
             target.schedule.block_weights = weights;
           },
           { clearReports: false },
         ),
-        activePresetId: presetId,
+        ...(isPrimary ? { activePresetId: presetId } : {}),
       };
     });
   },
 
-  applyBlockWeights: (weights) => {
-    set((state) => ({
-      ...commit(
-        state,
-        (draft) => {
-          const merge = getPrimaryMerge(draft.nodes, draft.output_node_id);
-          if (!merge) return;
-          merge.schedule.block_weights = { ...weights };
-        },
-        { clearReports: false },
-      ),
-      activePresetId: null,
-    }));
+  applyBlockWeights: (weights, targetNodeId) => {
+    set((state) => {
+      const isPrimary = !targetNodeId || targetNodeId === state.recipe.output_node_id;
+      return {
+        ...commit(
+          state,
+          (draft) => {
+            const merge = getTargetMerge(draft.nodes, draft.output_node_id, targetNodeId);
+            if (!merge) return;
+            merge.schedule.block_weights = { ...weights };
+          },
+          { clearReports: false },
+        ),
+        ...(isPrimary ? { activePresetId: null } : {}),
+      };
+    });
   },
 
-  clearBlockWeights: () => {
-    set((state) => ({
-      ...commit(
-        state,
-        (draft) => {
-          const merge = getPrimaryMerge(draft.nodes, draft.output_node_id);
-          if (!merge) return;
-          merge.schedule.block_weights = {};
-        },
-        { clearReports: false },
-      ),
-      activePresetId: "flat",
-    }));
+  clearBlockWeights: (targetNodeId) => {
+    set((state) => {
+      const isPrimary = !targetNodeId || targetNodeId === state.recipe.output_node_id;
+      return {
+        ...commit(
+          state,
+          (draft) => {
+            const merge = getTargetMerge(draft.nodes, draft.output_node_id, targetNodeId);
+            if (!merge) return;
+            merge.schedule.block_weights = {};
+          },
+          { clearReports: false },
+        ),
+        ...(isPrimary ? { activePresetId: "flat" } : {}),
+      };
+    });
   },
 
   setSafetyFlag: (key, value) => {
@@ -1506,16 +1601,53 @@ export const useRecipeStore = create<RecipeState>((set) => ({
     }));
   },
 
-  connectNodes: (sourceId, targetId) => {
-    if (sourceId === targetId) return;
-    set((state) =>
-      commit(state, (draft) => {
+  updateNodePositions: (updates) => {
+    if (updates.length === 0) return;
+    set((state) => {
+      const nextPositions = { ...state.recipe.ui_layout.positions };
+      for (const item of updates) {
+        nextPositions[item.id] = { x: Math.round(item.x), y: Math.round(item.y) };
+      }
+      return {
+        recipe: {
+          ...state.recipe,
+          ui_layout: { positions: nextPositions },
+        },
+      };
+    });
+  },
+
+  connectNodes: (sourceId, targetId, targetHandle, methods) => {
+    let applied = false;
+    set((state) => {
+      const check = validateDagConnection(
+        sourceId,
+        targetId,
+        targetHandle,
+        state.recipe.nodes,
+        methods ?? [],
+      );
+      if (!check.valid) {
+        return state;
+      }
+      applied = true;
+      return commit(state, (draft) => {
         const source = draft.nodes.find((node) => node.id === sourceId);
         const target = draft.nodes.find((node) => node.id === targetId);
         if (!source || !target || target.type !== "merge") return;
-        if (target.inputs.includes(sourceId)) return;
 
-        if (target.method === "lora_merge" && source.type !== "lora") {
+        if (check.replaceIndex !== undefined && check.replaceIndex < target.inputs.length) {
+          const prevId = target.inputs[check.replaceIndex];
+          target.inputs[check.replaceIndex] = sourceId;
+          if (prevId && prevId !== sourceId) {
+            if (target.input_weights) {
+              target.input_weights = omitKey(target.input_weights, prevId);
+            }
+            if (target.input_densities) {
+              target.input_densities = omitKey(target.input_densities, prevId);
+            }
+          }
+        } else if (target.method === "lora_merge" && source.type !== "lora") {
           const firstLoraIdx = target.inputs.findIndex((id) => {
             const n = draft.nodes.find((item) => item.id === id);
             return n?.type === "lora";
@@ -1540,8 +1672,9 @@ export const useRecipeStore = create<RecipeState>((set) => ({
             };
           }
         }
-      }),
-    );
+      });
+    });
+    return applied;
   },
 
   disconnectEdge: (sourceId, targetId) => {
@@ -1558,6 +1691,55 @@ export const useRecipeStore = create<RecipeState>((set) => ({
         }
       }),
     );
+  },
+
+  removeNodesAndEdges: (nodeIds, edges) => {
+    set((state) => {
+      const removableIds = new Set(
+        nodeIds.filter((id) => id !== state.recipe.output_node_id),
+      );
+      if (removableIds.size === 0 && edges.length === 0) {
+        return state;
+      }
+      const nextSelected =
+        state.selectedNodeId !== null && removableIds.has(state.selectedNodeId)
+          ? state.recipe.output_node_id
+          : state.selectedNodeId;
+      return {
+        ...commit(state, (draft) => {
+          if (removableIds.size > 0) {
+            draft.nodes = draft.nodes.filter((node) => !removableIds.has(node.id));
+            for (const id of removableIds) {
+              draft.ui_layout.positions = omitKey(draft.ui_layout.positions, id);
+            }
+          }
+          for (const node of draft.nodes) {
+            if (node.type !== "merge") continue;
+            for (const remId of removableIds) {
+              node.inputs = node.inputs.filter((id) => id !== remId);
+              if (node.input_weights) {
+                node.input_weights = omitKey(node.input_weights, remId);
+              }
+              if (node.input_densities) {
+                node.input_densities = omitKey(node.input_densities, remId);
+              }
+            }
+            for (const edge of edges) {
+              if (edge.target === node.id) {
+                node.inputs = node.inputs.filter((id) => id !== edge.source);
+                if (node.input_weights) {
+                  node.input_weights = omitKey(node.input_weights, edge.source);
+                }
+                if (node.input_densities) {
+                  node.input_densities = omitKey(node.input_densities, edge.source);
+                }
+              }
+            }
+          }
+        }),
+        selectedNodeId: nextSelected,
+      };
+    });
   },
 
   addDagMergeNode: (methodId = "weighted_sum", spec) => {
@@ -1583,8 +1765,8 @@ export const useRecipeStore = create<RecipeState>((set) => ({
         draft.nodes.push(mergeNode);
         const mergeIndex = draft.nodes.filter((n) => n.type === "merge").length;
         draft.ui_layout.positions[id] = {
-          x: 360 + ((mergeIndex - 1) % 3) * 60,
-          y: 70 + ((mergeIndex - 1) % 5) * 155,
+          x: 420 + ((mergeIndex - 1) % 3) * 80,
+          y: 70 + ((mergeIndex - 1) % 5) * 185,
         };
       }),
     );
@@ -1603,27 +1785,17 @@ export const useRecipeStore = create<RecipeState>((set) => ({
   },
 
   autoLayoutDag: () => {
-    set((state) => {
-      const inputs = state.recipe.nodes.filter((n) => n.type !== "merge");
-      const merges = state.recipe.nodes.filter((n) => n.type === "merge");
-      const positions: Record<string, Record<string, number>> = {};
-      inputs.forEach((node, index) => {
-        positions[node.id] = { x: 60, y: 60 + index * 155 };
-      });
-      merges.forEach((node, index) => {
-        const isOutput = node.id === state.recipe.output_node_id;
-        positions[node.id] = {
-          x: isOutput ? 490 : 330,
-          y: 120 + index * 175,
-        };
-      });
-      return {
-        recipe: {
-          ...state.recipe,
-          ui_layout: { positions },
+    set((state) =>
+      commit(
+        state,
+        (draft) => {
+          draft.ui_layout = {
+            positions: computeTopologicalDagLayout(draft.nodes, draft.output_node_id),
+          };
         },
-      };
-    });
+        { clearReports: false },
+      ),
+    );
   },
 
   updateMergeNodeMethod: (nodeId, methodId, spec) => {
@@ -1665,7 +1837,7 @@ export const useRecipeStore = create<RecipeState>((set) => ({
           if (!target || target.type !== "merge") return;
           target.params[name] = value;
         },
-        { clearReports: false },
+        { clearReports: false, coalesceKey: `mparam:${nodeId}:${name}` },
       ),
     );
   },
@@ -1679,7 +1851,7 @@ export const useRecipeStore = create<RecipeState>((set) => ({
           if (!target || target.type !== "merge") return;
           target.schedule.default_alpha = clampForMethod(alpha, target.method);
         },
-        { clearReports: false },
+        { clearReports: false, coalesceKey: `malpha:${nodeId}` },
       ),
     );
   },
@@ -1690,12 +1862,74 @@ export const useRecipeStore = create<RecipeState>((set) => ({
         const target = draft.nodes.find((node) => node.id === nodeId);
         if (!target || target.type !== "merge") return;
         const validIds = new Set(draft.nodes.map((n) => n.id));
-        target.inputs = inputs.filter((id) => validIds.has(id) && id !== nodeId);
+        const seen = new Set<string>();
+        const deduped: string[] = [];
+        for (const id of inputs) {
+          if (validIds.has(id) && id !== nodeId && !seen.has(id)) {
+            seen.add(id);
+            deduped.push(id);
+          }
+        }
+        target.inputs = deduped;
       }),
     );
   },
 
+  setMergeInputWeight: (mergeId, inputId, weight) => {
+    const clamped = Math.round(Math.max(-2, Math.min(2, weight)) * 100) / 100;
+    set((state) =>
+      commit(
+        state,
+        (draft) => {
+          const target = draft.nodes.find((n) => n.id === mergeId);
+          if (!target || target.type !== "merge" || !target.inputs.includes(inputId)) return;
+          target.input_weights = { ...(target.input_weights ?? {}), [inputId]: clamped };
+          const consumers = draft.nodes.filter(
+            (n) => n.type === "merge" && n.inputs.includes(inputId),
+          );
+          if (consumers.length === 1) {
+            const srcNode = draft.nodes.find((n) => n.id === inputId);
+            if (srcNode && srcNode.type === "model") {
+              srcNode.weight = clamped;
+            }
+          }
+        },
+        { clearReports: false, coalesceKey: `edge_w:${mergeId}:${inputId}` },
+      ),
+    );
+  },
+
+  setMergeInputDensity: (mergeId, inputId, density) => {
+    const normalized =
+      density === null ? null : Math.round(Math.max(0, Math.min(1, density)) * 100) / 100;
+    set((state) =>
+      commit(
+        state,
+        (draft) => {
+          const target = draft.nodes.find((n) => n.id === mergeId);
+          if (!target || target.type !== "merge" || !target.inputs.includes(inputId)) return;
+          const currentD = target.input_densities ?? {};
+          target.input_densities =
+            normalized === null
+              ? omitKey(currentD, inputId)
+              : { ...currentD, [inputId]: normalized };
+          const consumers = draft.nodes.filter(
+            (n) => n.type === "merge" && n.inputs.includes(inputId),
+          );
+          if (consumers.length === 1) {
+            const srcNode = draft.nodes.find((n) => n.id === inputId);
+            if (srcNode && srcNode.type === "model") {
+              srcNode.density = normalized;
+            }
+          }
+        },
+        { clearReports: false, coalesceKey: `edge_d:${mergeId}:${inputId}` },
+      ),
+    );
+  },
+
   undo: () => {
+    resetHistoryCoalescing();
     set((state) => {
       if (state.past.length === 0) return state;
       const previous = state.past[state.past.length - 1];
@@ -1710,6 +1944,7 @@ export const useRecipeStore = create<RecipeState>((set) => ({
   },
 
   redo: () => {
+    resetHistoryCoalescing();
     set((state) => {
       if (state.future.length === 0) return state;
       const next = state.future[0];
@@ -1724,18 +1959,25 @@ export const useRecipeStore = create<RecipeState>((set) => ({
   },
 
   loadRecipe: (recipe) => {
-    set((state) => ({
-      recipe: cloneRecipe(recipe),
-      past: [...state.past, cloneRecipe(state.recipe)].slice(-MAX_HISTORY),
-      future: [],
-      compatibilityReport: null,
-      dryRunReport: null,
-      diagnosticsReport: null,
-      computeUserModified: true,
-    }));
+    resetHistoryCoalescing();
+    set((state) => {
+      const normalized = normalizeRecipeDocument(recipe, state.defaultCompute);
+      return {
+        recipe: normalized,
+        past: [...state.past, cloneRecipe(state.recipe)].slice(-MAX_HISTORY),
+        future: [],
+        selectedNodeId: normalized.output_node_id,
+        compatibilityReport: null,
+        dryRunReport: null,
+        diagnosticsReport: null,
+        computeUserModified: true,
+        workspaceEpoch: state.workspaceEpoch + 1,
+      };
+    });
   },
 
   resetWorkspace: () => {
+    resetHistoryCoalescing();
     extraCounter = 1;
     loraCounter = 1;
     mergeCounter = 1;
@@ -1759,6 +2001,7 @@ export const useRecipeStore = create<RecipeState>((set) => ({
 }));
 
 export function resetRecipeStoreForTests(architectureId = "sdxl"): void {
+  resetHistoryCoalescing();
   extraCounter = 1;
   loraCounter = 1;
   mergeCounter = 1;

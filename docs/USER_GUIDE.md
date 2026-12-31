@@ -130,8 +130,8 @@ MergeStudio uses a responsive 3-pane workstation layout with a **Top Header**, a
 | **Import / Export** | Save your recipe as **Recipe JSON** (`.mergestudio.json`) or **`sd-mecha` Text** (`.mecha`), or reload a saved recipe later. |
 | **Undo / Redo / Reset** (`Ctrl+Z` / `Ctrl+Shift+Z`) | Steps backward/forward through up to 60 recipe changes, or resets the entire workspace (both DAG and Workbench) in one click — fully undoable via `Ctrl+Z` — without touching your scanned Model Library or Job Queue. |
 | **Sound Toggle** (speaker icon) | Mutes or unmutes the subtle Web Audio UI feedback sounds (saved across sessions). |
-| **Preview** | Opens the optional **ComfyUI Preview Grid** modal. |
-| **Inspector Toggle** (right icon) | Shows or hides the right **Node / Diagnostics / Job Queue** panel (with live error/warning/job count badges when collapsed). |
+| **Optics** | Opens the optional **ComfyUI Preview Grid** modal. |
+| **Inspector Toggle** (right icon) | Shows or hides the right **Node / Netscan / Queue** panel (with live error/warning/job count badges when collapsed). |
 
 ### B. Left Sidebar — Model Library
 - **Rescan:** Re-indexes your configured read-only folders into the local SQLite header cache and automatically prunes deleted files.
@@ -160,10 +160,10 @@ MergeStudio uses a responsive 3-pane workstation layout with a **Top Header**, a
 - **Aligned Input Ports:** Every Merge node has dedicated per-row left ports plus `+ CONNECT INPUT`. Checkpoints automatically sort ahead of adapters when wired into a `LoRA / Adapter Fold` node.
 - **Docked Node Tab:** Click any node to open the **Node** tab in the right sidebar for full weight/density, depth-mapping, target-component, input-order (`↑` / `↓` / `×`), and parameter editing.
 
-### D. Right Sidebar — Node, Diagnostics &amp; Job Queue
+### D. Right Sidebar — Node, Netscan &amp; Queue
 - **Node Tab** *(DAG mode)*: Full inspector for the selected Checkpoint, LoRA, or Merge node.
-- **Diagnostics Tab:** **Run Dry-Run** (matched keys, output size, peak RAM, locked keys, free disk), **Analyze Cosine** (block-by-block cosine similarity heatmap + **`Auto-Suggest`**), and all validation errors/warnings using friendly filenames.
-- **Job Queue Tab:** Live key progress bar, percentage, ETA, current key, **Cancel**, and recent job history with **Copy error**.
+- **Netscan Tab (Diagnostics):** **Run Dry-Run** (matched keys, output size, peak RAM, locked keys, free disk), **Analyze Cosine** (block-by-block cosine similarity heatmap + **`Auto-Suggest`**), and all validation errors/warnings using friendly filenames.
+- **Queue Tab (Job Queue):** Live key progress bar, percentage, ETA, current key, **Cancel**, and recent job history with **Copy error**.
 
 ### E. Bottom Bar — Execution Dock &amp; Status Bar
 - **Out:** Output filename (saved to `outputs/`; `.safetensors` appended automatically if omitted).

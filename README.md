@@ -190,5 +190,5 @@ set "COMMANDLINE_ARGS=-ModelRoots "D:\Models\Checkpoints;D:\Models\LoRAs;D:\Mode
 ## Contributing &amp; License
 
 - **Contributing:** New architecture YAML profiles, merge methods, documentation, and UI improvements are welcome — see **[CONTRIBUTING.md](CONTRIBUTING.md)**.
-- **Local-Only Safety:** MergeStudio binds to localhost (`127.0.0.1`), blocks legacy pickle files (`.ckpt`/`.pt`/`.pth`/`.bin`), and never writes inside your model roots.
+- **Changelog:** See recent fixes and updates in **[CHANGELOG.md](CHANGELOG.md)**.
 - **License:** Released under the **[MIT License](LICENSE)** © 2026 [Primer0x41](https://github.com/Primer0x41).

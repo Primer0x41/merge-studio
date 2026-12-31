@@ -1,15 +1,15 @@
-import { ArrowDown, ArrowUp, X } from "lucide-react";
-import { useMemo } from "react";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, X } from "lucide-react";
+import { useMemo, useState } from "react";
 import type {
   ArchProfile,
   DitTransformerMode,
   MethodSpec,
-  ModelNode,
   OutputPrefixMode,
   RecipeNode,
 } from "../../api/types.ts";
 import { useCatalogStore } from "../../store/catalogStore.ts";
 import { getMethodAlphaConfig, useRecipeStore } from "../../store/recipeStore.ts";
+import { CURVE_PRESETS } from "../../utils/curves.ts";
 import {
   formatArchLabel,
   formatCrossDepthTag,
@@ -51,11 +51,20 @@ export function DagNodeInspector({ activeArch, methods }: DagNodeInspectorProps)
   const updateMergeNodeAlpha = useRecipeStore((s) => s.updateMergeNodeAlpha);
   const updateMergeNodeParam = useRecipeStore((s) => s.updateMergeNodeParam);
   const reorderMergeNodeInputs = useRecipeStore((s) => s.reorderMergeNodeInputs);
+  const setMergeInputWeight = useRecipeStore((s) => s.setMergeInputWeight);
+  const setMergeInputDensity = useRecipeStore((s) => s.setMergeInputDensity);
+  const setBlockWeight = useRecipeStore((s) => s.setBlockWeight);
+  const setComponentWeight = useRecipeStore((s) => s.setComponentWeight);
+  const clearComponentWeight = useRecipeStore((s) => s.clearComponentWeight);
+  const applyPreset = useRecipeStore((s) => s.applyPreset);
+  const clearBlockWeights = useRecipeStore((s) => s.clearBlockWeights);
   const disconnectEdge = useRecipeStore((s) => s.disconnectEdge);
   const setOutputNodeId = useRecipeStore((s) => s.setOutputNodeId);
   const setSafetyFlag = useRecipeStore((s) => s.setSafetyFlag);
   const setOutputConfig = useRecipeStore((s) => s.setOutputConfig);
   const removeNode = useRecipeStore((s) => s.removeNode);
+
+  const [scheduleOpen, setScheduleOpen] = useState(false);
 
   const nodeMap = useMemo(
     () => new Map<string, RecipeNode>(recipe.nodes.map((n) => [n.id, n])),
@@ -95,13 +104,26 @@ export function DagNodeInspector({ activeArch, methods }: DagNodeInspectorProps)
     if (selectedNode?.type !== "merge" || !selectedMethodSpec?.supports_per_model_density) {
       return false;
     }
-    const taskInputs = selectedNode.inputs
-      .slice(1)
-      .map((id) => nodeMap.get(id))
-      .filter((n): n is ModelNode => n !== undefined && n.type === "model");
-    if (taskInputs.length === 0) return false;
-    return taskInputs.every((m) => m.density !== undefined && m.density !== null);
+    const taskIds = selectedNode.inputs.slice(1).filter((id) => {
+      const n = nodeMap.get(id);
+      return n !== undefined && (n.type === "model" || n.type === "merge");
+    });
+    if (taskIds.length === 0) return false;
+    return taskIds.every((id) => {
+      if (selectedNode.input_densities && id in selectedNode.input_densities) {
+        return true;
+      }
+      const n = nodeMap.get(id);
+      return n?.type === "model" && n.density !== undefined && n.density !== null;
+    });
   }, [selectedNode, selectedMethodSpec, nodeMap]);
+
+  const modelConsumerCount = useMemo(() => {
+    if (selectedNode?.type !== "model") return 0;
+    return recipe.nodes.filter(
+      (n) => n.type === "merge" && n.inputs.includes(selectedNode.id),
+    ).length;
+  }, [selectedNode, recipe.nodes]);
 
   const archComponents = activeArch?.components ?? [];
 
@@ -297,6 +319,12 @@ export function DagNodeInspector({ activeArch, methods }: DagNodeInspectorProps)
                       setModelDensity(selectedNode.id, d);
                     }}
                   />
+                </div>
+              )}
+              {modelConsumerCount > 1 && (
+                <div className="ms-well rounded-[1px] px-2.5 py-1.5 text-[0.75rem] leading-snug text-[#d4a5af]">
+                  Shared across {String(modelConsumerCount)} merge stages — tune independent per-edge
+                  weights &amp; densities inside each Merge node&apos;s Input Order list.
                 </div>
               )}
             </>
@@ -502,53 +530,147 @@ export function DagNodeInspector({ activeArch, methods }: DagNodeInspectorProps)
                 {selectedNode.inputs.map((inpId, idx) => {
                   const up = nodeMap.get(inpId);
                   const role = getInputRoleLabel(selectedNode.method, idx);
+                  const isTaskEdge =
+                    idx >= 1 &&
+                    (up?.type === "model" || up?.type === "merge") &&
+                    Boolean(
+                      selectedMethodSpec?.supports_per_model_weights ||
+                        selectedMethodSpec?.supports_per_model_density,
+                    );
+                  const rawDefDensity = selectedNode.params["density"];
+                  const specDefDensity = selectedMethodSpec?.params.find(
+                    (p) => p.name === "density",
+                  )?.default;
+                  const fallbackDensity =
+                    typeof rawDefDensity === "number"
+                      ? rawDefDensity
+                      : typeof specDefDensity === "number"
+                        ? specDefDensity
+                        : 0.5;
+                  const edgeWeight =
+                    selectedNode.input_weights && inpId in selectedNode.input_weights
+                      ? (selectedNode.input_weights[inpId] ?? 1.0)
+                      : up?.type === "model"
+                        ? (up.weight ?? 1.0)
+                        : 1.0;
+                  const hasCustomEdgeDensity =
+                    (selectedNode.input_densities !== undefined &&
+                      inpId in selectedNode.input_densities) ||
+                    (up?.type === "model" && up.density !== undefined && up.density !== null);
+                  const edgeDensity =
+                    selectedNode.input_densities && inpId in selectedNode.input_densities
+                      ? (selectedNode.input_densities[inpId] ?? fallbackDensity)
+                      : up?.type === "model" && up.density !== undefined && up.density !== null
+                        ? up.density
+                        : fallbackDensity;
                   return (
                     <div
-                      key={inpId}
-                      className="ms-well flex min-w-0 items-center justify-between gap-1.5 rounded-[1px] px-2.5 py-1.5"
+                      key={`${inpId}-${String(idx)}`}
+                      className="ms-well min-w-0 space-y-1.5 rounded-[1px] px-2.5 py-1.5"
                     >
-                      <div className="flex min-w-0 flex-1 items-center gap-2">
-                        <span className="w-11 shrink-0 font-mono text-[0.6875rem] font-bold uppercase text-[#5ef6ff]">
-                          {role}
-                        </span>
-                        <span className="truncate text-[0.8125rem] text-[#eef4f8]">
-                          {up ? getNodeDisplayName(up) : inpId}
-                        </span>
+                      <div className="flex min-w-0 items-center justify-between gap-1.5">
+                        <div className="flex min-w-0 flex-1 items-center gap-2">
+                          <span className="w-11 shrink-0 font-mono text-[0.6875rem] font-bold uppercase text-[#5ef6ff]">
+                            {role}
+                          </span>
+                          <span className="truncate text-[0.8125rem] text-[#eef4f8]">
+                            {up ? getNodeDisplayName(up) : inpId}
+                          </span>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-0.5">
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => {
+                              moveMergeInput(selectedNode.id, selectedNode.inputs, idx, -1);
+                            }}
+                            className="cursor-pointer rounded-[1px] px-1.5 py-0.5 text-[0.75rem] text-[#e6cbd2] hover:bg-[#5ef6ff]/16 hover:text-[#5ef6ff] disabled:opacity-30"
+                            title="Move up"
+                          >
+                            <ArrowUp className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === selectedNode.inputs.length - 1}
+                            onClick={() => {
+                              moveMergeInput(selectedNode.id, selectedNode.inputs, idx, 1);
+                            }}
+                            className="cursor-pointer rounded-[1px] px-1.5 py-0.5 text-[0.75rem] text-[#e6cbd2] hover:bg-[#5ef6ff]/16 hover:text-[#5ef6ff] disabled:opacity-30"
+                            title="Move down"
+                          >
+                            <ArrowDown className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              disconnectEdge(inpId, selectedNode.id);
+                            }}
+                            className="cursor-pointer rounded-[1px] px-1.5 py-0.5 text-[0.8125rem] text-[#d67a80] hover:bg-[#ff3b5c]/22 hover:text-white"
+                            title="Disconnect"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
                       </div>
-                      <div className="flex shrink-0 items-center gap-0.5">
-                        <button
-                          type="button"
-                          disabled={idx === 0}
-                          onClick={() => {
-                            moveMergeInput(selectedNode.id, selectedNode.inputs, idx, -1);
-                          }}
-                          className="cursor-pointer rounded-[1px] px-1.5 py-0.5 text-[0.75rem] text-[#e6cbd2] hover:bg-[#5ef6ff]/16 hover:text-[#5ef6ff] disabled:opacity-30"
-                          title="Move up"
-                        >
-                          <ArrowUp className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={idx === selectedNode.inputs.length - 1}
-                          onClick={() => {
-                            moveMergeInput(selectedNode.id, selectedNode.inputs, idx, 1);
-                          }}
-                          className="cursor-pointer rounded-[1px] px-1.5 py-0.5 text-[0.75rem] text-[#e6cbd2] hover:bg-[#5ef6ff]/16 hover:text-[#5ef6ff] disabled:opacity-30"
-                          title="Move down"
-                        >
-                          <ArrowDown className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            disconnectEdge(inpId, selectedNode.id);
-                          }}
-                          className="cursor-pointer rounded-[1px] px-1.5 py-0.5 text-[0.8125rem] text-[#d67a80] hover:bg-[#ff3b5c]/22 hover:text-white"
-                          title="Disconnect"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
+                      {isTaskEdge && (
+                        <div className="space-y-1.5 border-t border-[#ff4d54]/20 pt-1.5">
+                          {selectedMethodSpec?.supports_per_model_weights && (
+                            <div className="flex items-center gap-2">
+                              <span className="w-8 shrink-0 font-mono text-[0.6875rem] font-semibold uppercase text-[#fcee0a]">
+                                w
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <PrecisionSlider
+                                  compact
+                                  min={-2}
+                                  max={2}
+                                  step={0.05}
+                                  value={edgeWeight}
+                                  defaultValue={1.0}
+                                  accent="yellow"
+                                  dataTestId={`edge-weight-${selectedNode.id}-${inpId}`}
+                                  onChange={(w) => {
+                                    setMergeInputWeight(selectedNode.id, inpId, w);
+                                  }}
+                                />
+                              </div>
+                            </div>
+                          )}
+                          {selectedMethodSpec?.supports_per_model_density && (
+                            <div className="flex items-center gap-2">
+                              <span className="w-8 shrink-0 font-mono text-[0.6875rem] font-semibold uppercase text-[#5ef6ff]">
+                                d
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <PrecisionSlider
+                                  compact
+                                  min={0}
+                                  max={1}
+                                  step={0.05}
+                                  value={edgeDensity}
+                                  defaultValue={fallbackDensity}
+                                  accent="cyan"
+                                  dataTestId={`edge-density-${selectedNode.id}-${inpId}`}
+                                  onChange={(d) => {
+                                    setMergeInputDensity(selectedNode.id, inpId, d);
+                                  }}
+                                />
+                              </div>
+                              {hasCustomEdgeDensity && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setMergeInputDensity(selectedNode.id, inpId, null);
+                                  }}
+                                  className="shrink-0 cursor-pointer font-mono text-[0.625rem] uppercase text-[#d69ba4] hover:text-[#5ef6ff]"
+                                >
+                                  reset
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -685,6 +807,160 @@ export function DagNodeInspector({ activeArch, methods }: DagNodeInspectorProps)
                   </div>
                 );
               })}
+            </div>
+          )}
+
+          {activeArch && (activeArch.blocks.length > 0 || activeArch.components.length > 0) && (
+            <div className="ms-card min-w-0 space-y-2.5 p-3">
+              <button
+                type="button"
+                data-testid={`inspector-schedule-toggle-${selectedNode.id}`}
+                onClick={() => {
+                  setScheduleOpen((prev) => !prev);
+                }}
+                className="flex w-full cursor-pointer items-center justify-between gap-2 text-left"
+              >
+                <span className="font-display text-[0.8125rem] font-bold uppercase tracking-[0.1em] text-[#ff8388]">
+                  Block &amp; Component Schedule
+                </span>
+                <span className="flex items-center gap-1.5 font-mono text-[0.6875rem] text-[#5ef6ff]">
+                  <span>
+                    {String(Object.keys(selectedNode.schedule.block_weights).length)}B /{" "}
+                    {String(Object.keys(selectedNode.schedule.component_weights).length)}C
+                  </span>
+                  {scheduleOpen ? (
+                    <ChevronUp className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  )}
+                </span>
+              </button>
+
+              {scheduleOpen &&
+                (() => {
+                  const alphaCfg = getMethodAlphaConfig(selectedNode.method);
+                  return (
+                    <div className="space-y-2.5 border-t border-[#ff4d54]/25 pt-2.5">
+                      <div className="flex flex-wrap gap-1">
+                        {CURVE_PRESETS.map((preset) => (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            data-testid={`inspector-preset-${preset.id}`}
+                            onClick={() => {
+                              if (preset.id === "flat") {
+                                clearBlockWeights(selectedNode.id);
+                              } else {
+                                applyPreset(preset.id, activeArch.blocks, selectedNode.id);
+                              }
+                            }}
+                            className="cursor-pointer rounded-[1px] border border-[#ff4d54]/40 bg-[#12060b] px-2 py-0.5 font-mono text-[0.6875rem] font-semibold uppercase text-[#eccfd5] transition-colors hover:border-[#5ef6ff]/80 hover:text-[#5ef6ff]"
+                          >
+                            {preset.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      {activeArch.components.length > 0 && (
+                        <div className="space-y-1.5">
+                          <div className="font-mono text-[0.6875rem] font-bold uppercase tracking-wider text-[#d4a5af]">
+                            Components
+                          </div>
+                          {activeArch.components.map((comp) => {
+                            const hasComp = comp.id in selectedNode.schedule.component_weights;
+                            const cVal =
+                              selectedNode.schedule.component_weights[comp.id] ??
+                              selectedNode.schedule.default_alpha;
+                            return (
+                              <div
+                                key={comp.id}
+                                className="ms-well space-y-1 rounded-[1px] px-2 py-1.5"
+                              >
+                                <div className="flex items-center justify-between gap-2 text-[0.75rem]">
+                                  <span className="truncate text-[#eef4f8]">{comp.label}</span>
+                                  {hasComp && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        clearComponentWeight(comp.id, selectedNode.id);
+                                      }}
+                                      className="cursor-pointer font-mono text-[0.625rem] uppercase text-[#5ef6ff] hover:underline"
+                                    >
+                                      reset
+                                    </button>
+                                  )}
+                                </div>
+                                <PrecisionSlider
+                                  compact
+                                  min={alphaCfg.min}
+                                  max={alphaCfg.max}
+                                  step={0.01}
+                                  value={cVal}
+                                  defaultValue={comp.default_alpha}
+                                  accent={hasComp ? "cyan" : "yellow"}
+                                  onChange={(v) => {
+                                    setComponentWeight(comp.id, v, selectedNode.id);
+                                  }}
+                                />
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {activeArch.blocks.length > 0 && (
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between font-mono text-[0.6875rem] font-bold uppercase tracking-wider text-[#d4a5af]">
+                            <span>Blocks ({String(activeArch.blocks.length)})</span>
+                            {Object.keys(selectedNode.schedule.block_weights).length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  clearBlockWeights(selectedNode.id);
+                                }}
+                                className="cursor-pointer text-[#5ef6ff] hover:underline"
+                              >
+                                flatten
+                              </button>
+                            )}
+                          </div>
+                          <div className="studio-scroll max-h-48 space-y-1 overflow-y-auto pr-1">
+                            {activeArch.blocks.map((block) => {
+                              const hasBlk = block.id in selectedNode.schedule.block_weights;
+                              const bVal =
+                                selectedNode.schedule.block_weights[block.id] ??
+                                selectedNode.schedule.default_alpha;
+                              return (
+                                <div
+                                  key={block.id}
+                                  className="ms-well flex items-center gap-2 rounded-[1px] px-2 py-1"
+                                >
+                                  <span className="w-12 shrink-0 font-mono text-[0.6875rem] font-semibold text-[#eef4f8]">
+                                    {block.id}
+                                  </span>
+                                  <div className="min-w-0 flex-1">
+                                    <PrecisionSlider
+                                      compact
+                                      min={alphaCfg.min}
+                                      max={alphaCfg.max}
+                                      step={0.01}
+                                      value={bVal}
+                                      defaultValue={selectedNode.schedule.default_alpha}
+                                      accent={hasBlk ? "cyan" : "yellow"}
+                                      onChange={(v) => {
+                                        setBlockWeight(block.id, v, selectedNode.id);
+                                      }}
+                                    />
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
             </div>
           )}
 

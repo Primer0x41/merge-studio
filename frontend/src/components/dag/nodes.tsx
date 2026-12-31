@@ -272,7 +272,7 @@ function LoraDagNodeComponent({ data, selected }: NodeProps<StudioLoraFlowNode>)
 
 function MergeDagNodeComponent({ data, selected }: NodeProps<StudioMergeFlowNode>) {
   const updateNodeInternals = useUpdateNodeInternals();
-  const handleSignature = `${String(data.inputBadges.length)}-${String(data.canAddMoreInputs)}`;
+  const handleSignature = `${String(data.inputBadges.length)}-${String(data.canAddMoreInputs)}-${String(data.isOutput)}`;
 
   useEffect(() => {
     updateNodeInternals(data.nodeId);
@@ -414,7 +414,7 @@ function MergeDagNodeComponent({ data, selected }: NodeProps<StudioMergeFlowNode
                   : "text-[#5ef6ff]";
           return (
             <div
-              key={inp.id}
+              key={`${inp.id}-${String(idx)}`}
               className="ms-well relative flex items-center gap-2 rounded-[1px] py-1.5 pl-3 pr-2.5 text-[0.75rem]"
             >
               <Handle
@@ -456,13 +456,13 @@ function MergeDagNodeComponent({ data, selected }: NodeProps<StudioMergeFlowNode
         </div>
       )}
 
-      {!data.isOutput && (
-        <Handle
-          type="source"
-          position={Position.Right}
-          className="!h-3 !w-3 !rounded-[1px] !border-2 !border-[#090508] !bg-emerald-400"
-        />
-      )}
+      <Handle
+        type="source"
+        position={Position.Right}
+        className={`!h-3 !w-3 !rounded-[1px] !border-2 !border-[#090508] ${
+          data.isOutput ? "!bg-emerald-400/55" : "!bg-emerald-400"
+        }`}
+      />
     </div>
   );
 }

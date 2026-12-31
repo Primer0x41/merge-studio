@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -38,6 +39,8 @@ from app.registry.mecha_bridge import (
     mecha_config_id,
     unregister_header_config,
 )
+from app.schemas.architecture import ArchProfile
+from app.schemas.dag import reachable_topological_sort
 from app.schemas.diagnostics import KeyPlanEntry
 from app.schemas.recipe import LoraNode, MergeNode, ModelNode, RecipeDocument, RecipeNode
 
@@ -80,39 +83,15 @@ class CompiledRecipe:
             self.ephemeral_config_id = None
 
 
-def _reachable_topological_sort(nodes: list[RecipeNode], output_node_id: str) -> list[RecipeNode]:
-    by_id: dict[str, RecipeNode] = {n.id: n for n in nodes}
-    if output_node_id not in by_id:
-        raise ValueError(f"Output node '{output_node_id}' not found in recipe.")
-
-    visiting: set[str] = set()
-    visited: set[str] = set()
-    ordered: list[RecipeNode] = []
-
-    def _visit(node_id: str) -> None:
-        if node_id in visited:
-            return
-        if node_id in visiting:
-            raise ValueError(f"Cycle detected in recipe graph involving node '{node_id}'.")
-        visiting.add(node_id)
-        node = by_id[node_id]
-        if isinstance(node, MergeNode):
-            for inp_id in node.inputs:
-                if inp_id not in by_id:
-                    raise ValueError(
-                        f"Merge node '{node.id}' references missing input node '{inp_id}'."
-                    )
-                _visit(inp_id)
-        visiting.remove(node_id)
-        visited.add(node_id)
-        ordered.append(node)
-
-    _visit(output_node_id)
-    return ordered
+_DIT_COMPONENT_IDS: frozenset[str] = frozenset({"dit_blocks", "double_stream", "single_stream"})
 
 
 def _collect_target_headers(
     nodes: list[RecipeNode],
+    *,
+    strip_ema: bool = False,
+    omit_dit_transformer: bool = False,
+    profile: ArchProfile | None = None,
 ) -> tuple[
     list[str],
     dict[str, tuple[int, ...]],
@@ -122,15 +101,32 @@ def _collect_target_headers(
     str,
     dict[str, str],
 ]:
-    """Read anchor headers and detect any secondary checkpoints needing prefix remapping."""
+    """Read anchor headers, filter omitted EMA/DiT keys, and build prefix remap tables."""
     model_nodes = [n for n in nodes if isinstance(n, ModelNode)]
     if not model_nodes:
         raise ValueError("Recipe must include at least one ModelNode.")
 
+    dit_rxs = (
+        [
+            re.compile(comp.pattern)
+            for comp in profile.components
+            if comp.id in _DIT_COMPONENT_IDS
+        ]
+        if (omit_dit_transformer and profile is not None)
+        else []
+    )
+
+    def _keep_key(key: str) -> bool:
+        if strip_ema and key.startswith("model_ema."):
+            return False
+        return not (dit_rxs and any(rx.search(key) for rx in dit_rxs))
+
     anchor_node = model_nodes[0]
     anchor_tensors, anchor_meta, _bytes = read_checkpoint_headers(Path(anchor_node.path))
-    merged_tensors: dict[str, dict[str, Any]] = dict(anchor_tensors)
-    anchor_keys = list(anchor_tensors.keys())
+    merged_tensors: dict[str, dict[str, Any]] = {
+        k: v for k, v in anchor_tensors.items() if _keep_key(k)
+    }
+    anchor_keys = list(merged_tensors.keys())
     remap_tables: dict[str, dict[str, str]] = {}
 
     for mnode in model_nodes[1:]:
@@ -140,7 +136,7 @@ def _collect_target_headers(
             remap_tables[mnode.id] = alignment.canonical_to_source
         else:
             for k, v in tensors.items():
-                if k not in merged_tensors:
+                if k not in merged_tensors and _keep_key(k):
                     merged_tensors[k] = v
 
     target_keys = list(merged_tensors.keys())
@@ -257,7 +253,7 @@ def _build_mecha_text(
 def compile_recipe(recipe: RecipeDocument) -> CompiledRecipe:
     """Compile a `RecipeDocument` DAG into an executable `sd_mecha` graph."""
     profile = get_profile(recipe.architecture_id)
-    ordered_nodes = _reachable_topological_sort(recipe.nodes, recipe.output_node_id)
+    ordered_nodes = reachable_topological_sort(recipe.nodes, recipe.output_node_id)
     (
         target_keys,
         target_shapes,
@@ -266,7 +262,12 @@ def compile_recipe(recipe: RecipeDocument) -> CompiledRecipe:
         remap_tables,
         anchor_path,
         anchor_metadata,
-    ) = _collect_target_headers(ordered_nodes)
+    ) = _collect_target_headers(
+        ordered_nodes,
+        strip_ema=recipe.output.strip_ema,
+        omit_dit_transformer=recipe.output.dit_transformer_mode == "omit",
+        profile=profile,
+    )
 
     canonical_id = mecha_config_id(recipe.architecture_id)
     ensure_mecha_config(
@@ -505,55 +506,98 @@ def mecha_to_recipe(mecha_text: str, *, architecture_id: str | None = None) -> R
             "provide architecture_id explicitly."
         )
     ensure_mecha_config(architecture_id, use_builtin=False)
-    _ = sd_mecha.deserialize(mecha_text)
+    root_ast = sd_mecha.deserialize(mecha_text)
+    nodes, root_id = _convert_mecha_ast(root_ast)
+    if not nodes or root_id is None:
+        raise ValueError("No recipe nodes found in .mecha text.")
+    return RecipeDocument(
+        architecture_id=architecture_id,
+        nodes=nodes,
+        output_node_id=root_id,
+    )
+
+
+def _extract_literal_scalar(node: Any) -> float | int | bool | str | None:
+    val = getattr(node, "value_dict", None)
+    if isinstance(val, dict) and val:
+        first = next(iter(val.values()))
+        if isinstance(first, (float, int, bool, str)):
+            return first
+    raw = getattr(node, "value", None)
+    if isinstance(raw, (float, int, bool, str)):
+        return raw
+    return None
+
+
+def _convert_mecha_ast(root_node: Any) -> tuple[list[RecipeNode], str | None]:
+    """Walk a `sd_mecha.RecipeNode` AST into canonical MergeStudio `RecipeNode`s."""
     nodes: list[RecipeNode] = []
-    idx_to_id: dict[int, str] = {}
-    for line in lines[1:]:
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#"):
-            continue
-        if stripped.startswith("model "):
-            rest = stripped[len("model ") :]
-            if '"' in rest:
-                start = rest.index('"') + 1
-                end = rest.index('"', start)
-                path = rest[start:end].replace('\\"', '"').replace("\\\\", "\\")
-            else:
-                path = rest.split()[0]
+    memo: dict[int, str | None] = {}
+
+    def _visit(node: Any) -> str | None:
+        key = id(node)
+        if key in memo:
+            return memo[key]
+
+        path_attr = getattr(node, "path", None)
+        if path_attr is not None:
+            merge_space = getattr(node, "merge_space", None)
+            space_id = getattr(merge_space, "identifier", str(merge_space or ""))
             node_id = f"model_{len(nodes)}"
-            if 'merge_space="delta"' in stripped:
-                nodes.append(LoraNode(id=node_id, path=path, weight=1.0))
+            if space_id == "delta":
+                nodes.append(LoraNode(id=node_id, path=str(path_attr), weight=1.0))
             else:
-                nodes.append(ModelNode(id=node_id, path=path))
-            idx_to_id[len(idx_to_id)] = node_id
-        elif stripped.startswith("merge "):
-            parts = stripped.split()
-            method_token = parts[1].strip('"')
-            method_id = method_token.removeprefix("ms_")
-            inputs: list[str] = []
+                nodes.append(ModelNode(id=node_id, path=str(path_attr)))
+            memo[key] = node_id
+            return node_id
+
+        merge_method = getattr(node, "merge_method", None)
+        if merge_method is not None:
+            method_ident = str(getattr(merge_method, "identifier", merge_method))
+            method_id = method_ident.removeprefix("ms_")
+            if method_id == "nuslerp_task":
+                method_id = "nuslerp"
+
+            raw_args = getattr(node, "args", ()) or ()
+            raw_kwargs = getattr(node, "kwargs", {}) or {}
+            input_ids: list[str] = []
+            params: dict[str, float | int | str | bool] = {}
             alpha_val = 0.5
-            for tok in parts[2:]:
-                if tok.startswith("&"):
-                    inputs.append(idx_to_id[int(tok[1:])])
-                elif tok.startswith("alpha=") and not tok[6:].startswith("&"):
-                    alpha_val = float(tok[6:])
+
+            for arg in raw_args:
+                child_id = _visit(arg)
+                if child_id is not None:
+                    input_ids.append(child_id)
+
+            for kw_name, kw_val in raw_kwargs.items():
+                if kw_name == "alpha":
+                    scalar = _extract_literal_scalar(kw_val)
+                    if isinstance(scalar, (int, float)):
+                        alpha_val = float(scalar)
+                    continue
+                child_id = _visit(kw_val)
+                if child_id is not None:
+                    input_ids.append(child_id)
+                else:
+                    scalar = _extract_literal_scalar(kw_val)
+                    if scalar is not None:
+                        params[str(kw_name)] = scalar
+
             node_id = f"merge_{len(nodes)}"
             nodes.append(
                 MergeNode(
                     id=node_id,
                     method=method_id,
-                    inputs=inputs,
+                    inputs=input_ids,
+                    params=params,
                     schedule={"default_alpha": alpha_val},
                 )
             )
-            idx_to_id[len(idx_to_id)] = node_id
-        else:
-            idx_to_id[len(idx_to_id)] = f"aux_{len(idx_to_id)}"
+            memo[key] = node_id
+            return node_id
 
-    if not nodes:
-        raise ValueError("No recipe nodes found in .mecha text.")
-    return RecipeDocument(
-        architecture_id=architecture_id,
-        nodes=nodes,
-        output_node_id=nodes[-1].id,
-    )
+        memo[key] = None
+        return None
+
+    root_id = _visit(root_node)
+    return nodes, root_id

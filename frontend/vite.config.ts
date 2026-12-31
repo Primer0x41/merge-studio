@@ -1,4 +1,4 @@
-import { env } from "node:process";
+import { allowedNodeEnvironmentFlags, env } from "node:process";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
@@ -8,6 +8,10 @@ const backendTarget =
   rawBackendTarget !== undefined && rawBackendTarget.length > 0
     ? rawBackendTarget
     : "http://127.0.0.1:7871";
+
+const vitestExecArgv = allowedNodeEnvironmentFlags.has("--experimental-webstorage")
+  ? ["--no-experimental-webstorage"]
+  : [];
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
@@ -48,5 +52,9 @@ export default defineConfig({
     globals: true,
     setupFiles: "./src/test/setup.ts",
     css: true,
+    poolOptions: {
+      forks: { execArgv: vitestExecArgv },
+      threads: { execArgv: vitestExecArgv },
+    },
   },
 });

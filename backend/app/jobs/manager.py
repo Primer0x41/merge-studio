@@ -141,9 +141,14 @@ class JobManager:
                 self._worker = None
 
     def has_active_cuda_job(self) -> bool:
-        """Return True while a queued-to-running merge job holds the CUDA execution slot."""
+        """Return True while any queued or running merge job targets CUDA."""
         with self._lock:
-            return self._active_cuda_job_id is not None
+            if self._active_cuda_job_id is not None:
+                return True
+            return any(
+                rec.status not in _TERMINAL_STATUSES and _device_uses_cuda(rec.device)
+                for rec in self._jobs.values()
+            )
 
     def list_jobs(self) -> list[JobRecord]:
         """Return all known jobs sorted newest-first."""
@@ -325,6 +330,7 @@ class JobManager:
 
             self._broadcast(job_id, ev, close=False)
             started_mono = time.perf_counter()
+            last_broadcast_mono = 0.0
 
             def _on_progress(
                 progress: MergeProgress,
@@ -332,7 +338,9 @@ class JobManager:
                 _job_id: str = job_id,
                 _started: float = started_mono,
             ) -> None:
-                elapsed = max(0.0, time.perf_counter() - _started)
+                nonlocal last_broadcast_mono
+                now_mono = time.perf_counter()
+                elapsed = max(0.0, now_mono - _started)
                 eta: float | None = None
                 if progress.completed_keys > 0 and progress.total_keys > progress.completed_keys:
                     rate = elapsed / float(progress.completed_keys)
@@ -349,7 +357,11 @@ class JobManager:
                     percent=progress.percent,
                     eta_seconds=eta,
                 )
-                if rec is not None:
+                is_edge_event = progress.completed_keys <= 1 or (
+                    progress.total_keys > 0 and progress.completed_keys >= progress.total_keys
+                )
+                if rec is not None and (is_edge_event or (now_mono - last_broadcast_mono) >= 0.08):
+                    last_broadcast_mono = now_mono
                     self._broadcast(_job_id, _snapshot_event(rec), close=False)
 
             try:
